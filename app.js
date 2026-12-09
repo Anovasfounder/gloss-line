@@ -1,0 +1,961 @@
+/* GlossLine Icons · interface logic. No dependencies. */
+(() => {
+  const D = window.GLOSSLINE_DATA;
+  const GL = window.GlossLine;
+  const ICONS = D.icons;
+  const BY = Object.fromEntries(ICONS.map((i) => [i.name, i]));
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const mqDark = matchMedia("(prefers-color-scheme: dark)");
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+  /* ---------- UI glyphs: GlossLine Line grammar on the 128 grid ---------- */
+  const UI = {
+    search: ["M20 56A36 36 0 1 0 92 56A36 36 0 1 0 20 56Z", "M83 83L108 108"],
+    close: ["M36 36L92 92", "M92 36L36 92"],
+    check: ["M28 66L52 90L100 38"],
+    chevron: ["M50 28L86 64L50 100"],
+    download: ["M64 18V80", "M38 56L64 82L90 56", "M24 108H104"],
+    copy: ["M46 40V34A18 18 0 0 1 64 16H94A18 18 0 0 1 112 34V74A18 18 0 0 1 94 92H82",
+           "M34 40H64A18 18 0 0 1 82 58V94A18 18 0 0 1 64 112H34A18 18 0 0 1 16 94V58A18 18 0 0 1 34 40Z"],
+    image: ["M40 22H88A20 20 0 0 1 108 42V86A20 20 0 0 1 88 106H40A20 20 0 0 1 20 86V42A20 20 0 0 1 40 22Z",
+            "M22 94L48 70C52 66 56 66 60 70L76 86", "M70 80L80 72C84 68 88 68 92 72L106 86", { f: "M74 46A8 8 0 1 0 90 46A8 8 0 1 0 74 46Z" }],
+    heart: ["M64 108C60 108 17 82 17 50C17 33 29 22 43 22C52 22 60 27 64 35C68 27 76 22 85 22C99 22 111 33 111 50C111 82 68 108 64 108Z"],
+    heartFill: [{ f: "M64 108C60 108 17 82 17 50C17 33 29 22 43 22C52 22 60 27 64 35C68 27 76 22 85 22C99 22 111 33 111 50C111 82 68 108 64 108Z" }],
+    moon: ["M104 78A44 44 0 1 1 50 24A34 34 0 0 0 104 78Z"],
+    sun: ["M44 64A20 20 0 1 0 84 64A20 20 0 1 0 44 64Z", "M64 14V22", "M64 106V114", "M14 64H22", "M106 64H114", "M29 29L35 35", "M93 93L99 99", "M29 99L35 93", "M93 35L99 29"],
+    archive: ["M24 46H104V90A18 18 0 0 1 86 108H42A18 18 0 0 1 24 90Z", "M22 22H106A6 6 0 0 1 112 28V40A6 6 0 0 1 106 46H22A6 6 0 0 1 16 40V28A6 6 0 0 1 22 22Z", "M54 68H74"],
+    grid: ["M20 20H108V108H20Z", "M64 20V108", "M20 64H108"],
+    clock: ["M18 64A46 46 0 1 0 110 64A46 46 0 1 0 18 64Z", "M64 38V64L82 76"],
+    small: ["M40 40H88V88H40Z"],
+    large: ["M20 20H108V108H20Z"],
+  };
+  const glyph = (name) => {
+    const ps = UI[name].map((p) => (typeof p === "string" ? `<path d="${p}"/>` : `<path class="f" d="${p.f}"/>`)).join("");
+    return `<svg class="g" viewBox="0 0 128 128" aria-hidden="true">${ps}</svg>`;
+  };
+  const fillGlyphs = (root = document) => $$("[data-ui]", root).forEach((el) => { el.innerHTML = glyph(el.dataset.ui); });
+
+  // A line glyph rendered as an image, for folder symbols without an icon (Recents).
+  const clockIcon = { name: "recents", line: UI.clock, back: [], front: [], marks: [] };
+
+  /* ---------- State ---------- */
+  const store = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem("gl." + k)) ?? d; } catch { return d; } },
+    set: (k, v) => { try { localStorage.setItem("gl." + k, JSON.stringify(v)); } catch {} },
+  };
+  const prefs = store.get("prefs", {});
+  const S = {
+    style: prefs.style || "glass",
+    canvas: prefs.canvas || (mqDark.matches ? "dark" : "light"),
+    accent: !!prefs.accent,
+    png: prefs.png || 1024,
+    isz: prefs.isz || 56,
+    grid: false,
+    cat: "all",
+    q: "",
+    sel: null,
+    favs: store.get("favs", []).filter((n) => BY[n]),
+    recents: store.get("recents", []).filter((n) => BY[n]),
+    recentsAt: store.get("recentsAt", 0),
+  };
+  const savePrefs = () => store.set("prefs", { style: S.style, canvas: S.canvas, accent: S.accent, png: S.png, isz: S.isz });
+  const ui = () => (mqDark.matches ? "dark" : "light");
+
+  const CATS = [
+    { id: "all", label: "All icons", symbol: "folder", blurb: "Every icon in the family" },
+    ...D.categories,
+    { id: "favorites", label: "Favorites", symbol: "heart", blurb: "Icons you saved" },
+    { id: "recents", label: "Recents", symbol: null, blurb: "Recently copied or downloaded" },
+  ];
+  const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
+
+  /* ---------- Rendering helpers ---------- */
+  const uriCache = new Map();
+  function uri(icon, o = {}) {
+    const style = o.style || S.style, theme = o.theme || S.canvas, accent = o.accent ?? S.accent;
+    const k = `${icon.name}|${style}|${theme}|${accent}`;
+    if (!uriCache.has(k)) uriCache.set(k, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(GL.render(icon, { style, theme, accent })));
+    return uriCache.get(k);
+  }
+  const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: S.accent, ...o });
+  const fileStem = (icon, o = {}) => {
+    const st = o.style || S.style, th = o.theme || S.canvas, ac = o.accent ?? S.accent;
+    return `${icon.name}-${st}-${th}${ac ? "-accent" : ""}`;
+  };
+  const catIconURI = (c, theme = ui()) => (c.symbol && BY[c.symbol] ? uri(BY[c.symbol], { style: "glass", theme, accent: false }) : uri(clockIcon, { style: "line", theme, accent: false }));
+  const catSymURI = (c) => uri(c.symbol && BY[c.symbol] ? BY[c.symbol] : clockIcon, { style: "line", theme: "light", accent: false });
+  const title = (n) => n.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+  function iconsIn(cat) {
+    if (cat === "all") return ICONS;
+    if (cat === "favorites") return S.favs.map((n) => BY[n]);
+    if (cat === "recents") return S.recents.map((n) => BY[n]);
+    return ICONS.filter((i) => i.category === cat);
+  }
+
+  function search(list, q) {
+    q = q.trim().toLowerCase();
+    if (!q) return list;
+    const words = q.split(/\s+/);
+    return list
+      .map((i) => {
+        const name = i.name.replace(/-/g, " ");
+        const hay = [name, ...(i.tags || []), CAT[i.category]?.label.toLowerCase() || ""];
+        let score = 0;
+        for (const w of words) {
+          let s = 0;
+          if (name === w) s = 10;
+          else if (name.startsWith(w)) s = 7;
+          else if (name.includes(w)) s = 5;
+          else if ((i.tags || []).some((t) => t.startsWith(w))) s = 4;
+          else if (hay.some((h) => h.includes(w))) s = 2;
+          if (!s) return null;
+          score += s;
+        }
+        return { i, score };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score || a.i.name.localeCompare(b.i.name))
+      .map((r) => r.i);
+  }
+
+  /* ---------- Hero: bento of folders ---------- */
+  // Each folder gets its own tint (Apple system hues, softened)
+  const TINT = {
+    all:           { c1: "#9b96b2", c2: "#5f5a74", f1: "rgba(190,184,208,.74)", f2: "rgba(128,122,150,.88)", glow: "rgba(95,90,116,.38)" },
+    essentials:    { c1: "#8dbaff", c2: "#3d7cf5", f1: "rgba(160,200,255,.74)", f2: "rgba(78,136,250,.9)", glow: "rgba(61,124,245,.5)" },
+    communication: { c1: "#8ae6b0", c2: "#25b066", f1: "rgba(168,238,196,.74)", f2: "rgba(52,192,114,.9)", glow: "rgba(37,176,102,.42)" },
+    people:        { c1: "#c9b0ff", c2: "#8457ee", f1: "rgba(212,194,255,.74)", f2: "rgba(140,98,240,.9)", glow: "rgba(132,87,238,.42)" },
+    files:         { c1: "#ffd969", c2: "#f0ae12", f1: "rgba(255,230,140,.8)", f2: "rgba(248,190,40,.94)", glow: "rgba(240,174,18,.45)" },
+    time:          { c1: "#ffab98", c2: "#ee5238", f1: "rgba(255,188,174,.76)", f2: "rgba(244,104,82,.9)", glow: "rgba(238,82,56,.42)" },
+    finance:       { c1: "#79dfe4", c2: "#129eac", f1: "rgba(156,232,236,.74)", f2: "rgba(34,176,190,.9)", glow: "rgba(18,158,172,.42)" },
+    favorites:     { c1: "#ffa8cb", c2: "#ee3f7c", f1: "rgba(255,190,214,.76)", f2: "rgba(242,90,142,.9)", glow: "rgba(238,63,124,.42)" },
+    recents:       { c1: "#e6e6eb", c2: "#c6c6ce", f1: "rgba(252,252,253,.84)", f2: "rgba(228,228,234,.94)", glow: "rgba(0,0,0,.14)", light: true },
+  };
+  const tintOf = (id) => TINT[id] || TINT.all;
+  const tintVars = (id) => { const t = tintOf(id); return `--c1:${t.c1};--c2:${t.c2};--f1:${t.f1};--f2:${t.f2};--glow:${t.glow};`; };
+  const PILL = { essentials: "Core", communication: "Alerts", people: "Profiles", files: "Docs", time: "Dates", finance: "Pay", favorites: "Saved" };
+
+  function ago(ts) {
+    if (!ts) return "Empty";
+    const m = Math.round((Date.now() - ts) / 60000);
+    if (m < 1) return "Just now";
+    if (m < 60) return `Updated ${m}m`;
+    const h = Math.round(m / 60);
+    return h < 24 ? `Updated ${h}h` : `Updated ${Math.round(h / 24)}d`;
+  }
+
+  // paper slots: left, rotation, rest-y, hover-x, hover-y, hover-rotation, delay, width
+  const SLOTS3 = [
+    { l: "3%", r: "-11deg", y: "6cqw", hx: "-6cqw", hy: "-12cqw", hr: "-17deg", dl: 40, w: "34%" },
+    { l: "31%", r: "-2deg", y: "0cqw", hx: "0cqw", hy: "-18cqw", hr: "-3deg", dl: 0, w: "38%" },
+    { l: "56%", r: "9deg", y: "5cqw", hx: "6cqw", hy: "-11cqw", hr: "15deg", dl: 70, w: "40%" },
+  ];
+  const SLOTS5 = [
+    { l: "0%", r: "-14deg", y: "10cqw", hx: "-7cqw", hy: "-4cqw", hr: "-20deg", dl: 90, w: "34%" },
+    { l: "16%", r: "-7deg", y: "4cqw", hx: "-4cqw", hy: "-12cqw", hr: "-11deg", dl: 45, w: "28%" },
+    { l: "35%", r: "0deg", y: "0cqw", hx: "0cqw", hy: "-17cqw", hr: "0deg", dl: 0, w: "30%" },
+    { l: "55%", r: "7deg", y: "4cqw", hx: "4cqw", hy: "-12cqw", hr: "11deg", dl: 45, w: "28%" },
+    { l: "66%", r: "13deg", y: "10cqw", hx: "7cqw", hy: "-4cqw", hr: "19deg", dl: 90, w: "34%" },
+  ];
+
+  const paperHTML = (p, item) => {
+    const st = `--l:${p.l};--r:${p.r};--y:${p.y};--hx:${p.hx};--hy:${p.hy};--hr:${p.hr};--dl:${p.dl}ms;--pw:${p.w};`;
+    if (item && item.icon) return `<div class="paper p-tile" style="${st}"><img src="${uri(item.icon, { style: "glass", theme: "light", accent: false })}" alt=""></div>`;
+    return `<div class="paper p-doc" style="${st}"><i></i></div>`;
+  };
+
+  function folderHTML(c, big) {
+    const list = iconsIn(c.id);
+    let items, slots;
+    if (big) {
+      const pick = ["chat", "calendar", "home"].map((n) => BY[n]).filter(Boolean);
+      slots = SLOTS5;
+      items = [null, { icon: pick[0] }, { icon: pick[2] }, { icon: pick[1] }, null];
+    } else {
+      slots = SLOTS3;
+      items = list.length
+        ? [list[1] ? { icon: list[1] } : null, { icon: list[0] }, null]
+        : [null, null, null];
+    }
+    // draw outer papers first so the centre one sits on top
+    const order = big ? [0, 4, 1, 3, 2] : [0, 2, 1];
+    const papers = order.map((k) => paperHTML(slots[k], items[k])).join("");
+
+    const n = list.length;
+    let left = `<span class="f-bubble">${n}</span>`;
+    let right = PILL[c.id] ? `<span class="f-pill">${PILL[c.id]}${c.id === "favorites" && n ? ` · ${n}` : ""}</span>` : "";
+    if (c.id === "recents") right = `<span class="f-pill">${ago(S.recentsAt)}${S.recentsAt ? '<i class="live"></i>' : ""}</span>`;
+    if (big) {
+      const av = ["heart", "wallet", "bell"].map((nm) => BY[nm]).filter(Boolean);
+      left = `<span class="f-avatars">${av.map((i) => `<span><img src="${uri(i, { style: "line", theme: "light", accent: false })}" alt=""></span>`).join("")}</span>`;
+      right = `<span class="f-pill">v${D.version}</span>`;
+    }
+    const stamp = c.id === "files" && BY.documents
+      ? `<span class="f-stamp"><span class="f-stamp-in"><img src="${uri(BY.documents, { style: "glass", theme: "dark", accent: false })}" alt=""></span>
+          <svg class="f-clip" viewBox="0 0 24 48" aria-hidden="true"><path d="M8 40V12a4 4 0 0 1 8 0v24a7 7 0 0 1-14 0V14"/></svg></span>`
+      : "";
+
+    return `
+      <div class="folder${tintOf(c.id).light ? " is-light" : ""}">
+        <div class="f-back"></div>
+        <div class="f-papers">${papers}</div>
+        <div class="f-front">
+          <div class="f-row">${left}${right}</div>
+          <img class="f-sym" src="${catSymURI(c)}" alt="">
+          <span class="f-lines"></span>
+          ${stamp}
+        </div>
+      </div>`;
+  }
+
+  function cardCount(c) {
+    const n = iconsIn(c.id).length;
+    if (c.id === "all") return `${plural(n, "icon")} · Glass & Line`;
+    if (!n && c.id === "favorites") return "Nothing saved yet";
+    if (!n && c.id === "recents") return "Nothing copied yet";
+    return plural(n, "icon");
+  }
+
+  function renderBento() {
+    const bento = $("#bento");
+    bento.innerHTML = CATS.map((c, k) => {
+      const big = c.id === "all";
+      return `
+        <button class="card rise${big ? " card--all" : ""}" data-cat="${c.id}" style="--d:${k + 3};${tintVars(c.id)}" aria-label="Open ${c.label}">
+          <div class="card-art">${folderHTML(c, big)}</div>
+          <div class="card-meta">
+            <span class="card-title">${c.label}</span>
+            <span class="card-count">${cardCount(c)}</span>
+          </div>
+        </button>`;
+    }).join("");
+  }
+  function refreshCounts() {
+    $$(".card", $("#bento")).forEach((el) => { $(".card-count", el).textContent = cardCount(CAT[el.dataset.cat]); });
+    if (isOpen()) renderChips();
+  }
+
+  // pointer-following specular highlight on folder fronts
+  $("#bento").addEventListener("pointermove", (e) => {
+    const card = e.target.closest(".card");
+    if (!card) return;
+    const front = $(".f-front", card);
+    const r = front.getBoundingClientRect();
+    front.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+    front.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100 - 30}%`);
+  });
+  $("#bento").addEventListener("click", (e) => {
+    const card = e.target.closest(".card");
+    if (!card) return;
+    card.classList.add("launch");
+    setTimeout(() => card.classList.remove("launch"), 700);
+    setTimeout(() => openSheet(card.dataset.cat, { from: card }), 120);
+  });
+
+  /* ---------- Hero search (Spotlight) ---------- */
+  const hs = $("#heroSearch"), spot = $("#spot");
+  let spotItems = [], spotIdx = 0;
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const hl = (text, q) => {
+    const w = q.trim().split(/\s+/)[0];
+    const i = w ? text.toLowerCase().indexOf(w.toLowerCase()) : -1;
+    return i < 0 ? esc(text) : esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + w.length)) + "</mark>" + esc(text.slice(i + w.length));
+  };
+
+  function renderSpot() {
+    const q = hs.value;
+    if (!q.trim()) { closeSpot(); return; }
+    const res = search(ICONS, q).slice(0, 6);
+    const ql = q.trim().toLowerCase();
+    const folders = CATS.filter((c) => c.id !== "recents" && c.label.toLowerCase().includes(ql)).slice(0, 3);
+    spotItems = [
+      ...res.map((i) => ({ type: "icon", icon: i })),
+      ...folders.map((c) => ({ type: "folder", cat: c })),
+    ];
+    spotIdx = 0;
+    let html = "";
+    if (res.length) {
+      html += `<div class="spot-label">Icons</div>`;
+      html += res.map((i, k) => `
+        <button class="spot-row" data-k="${k}" role="option">
+          <span class="thumb"><img src="${uri(i, { style: "glass", theme: "light", accent: false })}" alt=""></span>
+          <span class="name">${hl(title(i.name), q)}</span>
+          <span class="meta">${CAT[i.category].label}</span>
+          <span class="ret">↵</span>
+        </button>`).join("");
+    }
+    if (folders.length) {
+      html += `<div class="spot-label">Folders</div>`;
+      html += folders.map((c, k) => `
+        <button class="spot-row" data-k="${res.length + k}" role="option">
+          <span class="thumb"><img src="${catIconURI(c, "light")}" alt=""></span>
+          <span class="name">${hl(c.label, q)}</span>
+          <span class="meta">${plural(iconsIn(c.id).length, "icon")}</span>
+          <span class="ret">↵</span>
+        </button>`).join("");
+    }
+    if (!spotItems.length) html = `<div class="spot-empty">No icons match “${esc(q.trim())}”</div>`;
+    spot.innerHTML = html;
+    spot.classList.add("open");
+    hs.setAttribute("aria-expanded", "true");
+    markSpot();
+  }
+  function markSpot() {
+    $$(".spot-row", spot).forEach((r) => r.classList.toggle("active", +r.dataset.k === spotIdx));
+    const a = $(".spot-row.active", spot);
+    a && a.scrollIntoView({ block: "nearest" });
+  }
+  function closeSpot() { spot.classList.remove("open"); hs.setAttribute("aria-expanded", "false"); }
+  function chooseSpot(k = spotIdx) {
+    const it = spotItems[k];
+    const q = hs.value;
+    closeSpot();
+    if (!it) { openSheet("all", { q }); return; }
+    if (it.type === "icon") openSheet(it.icon.category, { sel: it.icon.name });
+    else openSheet(it.cat.id);
+    hs.value = "";
+  }
+  hs.addEventListener("input", renderSpot);
+  hs.addEventListener("focus", () => hs.value.trim() && renderSpot());
+  hs.addEventListener("blur", () => setTimeout(closeSpot, 120));
+  hs.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); spotIdx = Math.min(spotIdx + 1, spotItems.length - 1); markSpot(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); spotIdx = Math.max(spotIdx - 1, 0); markSpot(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (hs.value.trim()) chooseSpot(); }
+    else if (e.key === "Escape") { hs.value = ""; closeSpot(); hs.blur(); }
+  });
+  spot.addEventListener("pointerdown", (e) => e.preventDefault());
+  spot.addEventListener("click", (e) => { const r = e.target.closest(".spot-row"); r && chooseSpot(+r.dataset.k); });
+  spot.addEventListener("pointermove", (e) => { const r = e.target.closest(".spot-row"); if (r && +r.dataset.k !== spotIdx) { spotIdx = +r.dataset.k; markSpot(); } });
+  $("#kbdHint").textContent = isMac ? "⌘K" : "Ctrl K";
+
+  function renderHints() {
+    const picks = ["home", "chat", "wallet", "calendar"].filter((n) => BY[n]);
+    $("#hints").innerHTML = `<span>Try</span>` + picks.map((n) => `<button data-q="${n}">${n}</button>`).join("");
+  }
+  $("#hints").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    hs.value = b.dataset.q;
+    hs.focus();
+    renderSpot();
+  });
+
+  /* ---------- Sheet ---------- */
+  const sheet = $("#sheet"), grid = $("#grid"), insp = $("#inspector"), ss = $("#sheetSearch");
+  let lastFocus = null;
+  const isOpen = () => sheet.classList.contains("open");
+
+  function openSheet(cat, o = {}) {
+    lastFocus = o.from || document.activeElement;
+    S.cat = cat;
+    S.q = o.q || "";
+    ss.value = S.q;
+    const list = currentList();
+    S.sel = o.sel || (list[0] && list[0].name) || null;
+    renderSheet(true);
+    sheet.classList.remove("closing");
+    sheet.setAttribute("aria-hidden", "false");
+    const fromCard = o.from && o.from.classList.contains("card") && isCompact() && !reduceMotion.matches ? o.from : null;
+    const cardRect = fromCard && fromCard.getBoundingClientRect();
+    $("#stage").inert = true;
+    document.body.classList.add("sheet-open");
+    if (fromCard) morphOpen(fromCard, cardRect);
+    else requestAnimationFrame(() => sheet.classList.add("open"));
+    syncHash();
+    if (matchMedia("(min-width: 981px)").matches && S.q) setTimeout(() => ss.focus({ preventScroll: true }), 420);
+    else setTimeout(() => sheet.focus?.(), 420);
+  }
+
+  function closeSheet() {
+    if (!isOpen()) return;
+    const back = lastFocus && lastFocus.classList?.contains("card") && isCompact() && !reduceMotion.matches && !sheet.style.transform ? lastFocus : null;
+    if (back) morphClose(back);
+    sheet.style.transform = "";
+    sheet.classList.add("closing");
+    sheet.classList.remove("open");
+    sheet.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("sheet-open");
+    insp.classList.remove("show");
+    sheet.classList.remove("insp-open");
+    $("#stage").inert = false;
+    history.replaceState(null, "", location.pathname + location.search);
+    setTimeout(() => sheet.classList.remove("closing"), 640);
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+  }
+
+  const currentList = () => search(iconsIn(S.cat), S.q);
+
+  /* ---------- Morph: a folder card grows into the sheet (compact screens) ---------- */
+  const isCompact = () => matchMedia("(max-width: 860px)").matches;
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const EASE = "cubic-bezier(.32,.72,0,1)";
+  const rectKF = (r, radius) => ({ left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px", borderRadius: radius });
+
+  function buildMorph(card) {
+    const el = document.createElement("div");
+    el.className = "morph";
+    el.setAttribute("style", tintVars(card.dataset.cat));
+    el.innerHTML = `<div class="morph-art">${$(".card-art", card).innerHTML}</div>
+      <div class="morph-skel">${"<i></i>".repeat(12)}</div>`;
+    document.body.appendChild(el);
+    return el;
+  }
+
+  function morphOpen(card, from) {
+    const el = buildMorph(card);
+    sheet.classList.add("morph-in", "open");
+    const to = sheet.getBoundingClientRect();
+    const art = $(".morph-art", el), skel = $(".morph-skel", el);
+    el.animate([{ ...rectKF(from, "28px"), backgroundColor: tintOf(card.dataset.cat).c1 }, { ...rectKF(to, "24px"), backgroundColor: getComputedStyle(sheet).backgroundColor }],
+      { duration: 640, easing: EASE, fill: "forwards" });
+    art.animate([{ transform: "translate(-50%, -50%) scale(1)", top: "50%", opacity: 1 },
+                 { transform: "translate(-50%, -50%) scale(.42)", top: "70px", opacity: 0 }],
+      { duration: 560, easing: EASE, fill: "forwards" });
+    skel.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }],
+      { duration: 380, delay: 260, easing: EASE, fill: "forwards" });
+    setTimeout(() => sheet.classList.add("reveal"), 560);
+    setTimeout(() => { el.remove(); sheet.classList.remove("morph-in", "reveal"); }, 900);
+  }
+
+  function morphClose(card) {
+    const from = sheet.getBoundingClientRect();
+    // measure where the card will rest once the stage scales back
+    const stage = $("#stage");
+    stage.style.transition = "none";
+    document.body.classList.remove("sheet-open");
+    const to = card.getBoundingClientRect();
+    document.body.classList.add("sheet-open");
+    void stage.offsetWidth;
+    stage.style.transition = "";
+    const el = buildMorph(card);
+    const skel = $(".morph-skel", el);
+    skel.style.opacity = 1;
+    sheet.classList.add("morph-out");
+    el.animate([{ ...rectKF(from, "24px"), backgroundColor: getComputedStyle(sheet).backgroundColor }, { ...rectKF(to, "28px"), backgroundColor: "rgba(0,0,0,0)" }],
+      { duration: 560, easing: EASE, fill: "forwards" });
+    skel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
+    $(".morph-art", el).animate([{ transform: "translate(-50%, -50%) scale(.42)", top: "70px", opacity: 0 },
+                                 { transform: "translate(-50%, -50%) scale(1)", top: "50%", opacity: 1 }],
+      { duration: 560, easing: EASE, fill: "forwards" });
+    card.style.visibility = "hidden";
+    setTimeout(() => { card.style.visibility = ""; el.remove(); sheet.classList.remove("morph-out"); }, 580);
+  }
+
+  /* ---------- Mobile dock ---------- */
+  function syncDock() {
+    $$("[data-dock-style]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.dockStyle === S.style));
+    $$('[data-dock="recents"], [data-dock="favorites"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.dock === S.cat));
+    const cv = $('[data-dock="canvas"]');
+    if (cv) cv.innerHTML = glyph(S.canvas === "dark" ? "moon" : "sun");
+  }
+  $("#dock").addEventListener("click", (e) => {
+    const st = e.target.closest("[data-dock-style]");
+    if (st) { setPref("style", st.dataset.dockStyle); syncDock(); return; }
+    const b = e.target.closest("[data-dock]");
+    if (!b) return;
+    if (b.dataset.dock === "canvas") { setPref("canvas", S.canvas === "dark" ? "light" : "dark"); syncDock(); return; }
+    S.cat = S.cat === b.dataset.dock ? "all" : b.dataset.dock;
+    const list = currentList();
+    if (!list.some((i) => i.name === S.sel)) S.sel = list[0]?.name || null;
+    renderSheet(true);
+    syncHash();
+  });
+
+
+  function renderSheet(animate) {
+    const c = CAT[S.cat];
+    $("#sheetTitle").textContent = c.label;
+    $("#sheetIcon").src = catIconURI(c);
+    ss.placeholder = S.cat === "all" ? "Search all icons" : `Search in ${c.label}`;
+    $(".field", sheet).classList.toggle("has-text", !!ss.value);
+    renderChips();
+    renderGrid(animate);
+    renderInspector();
+    syncControls();
+  }
+
+  function renderChips() {
+    $("#chips").innerHTML = CATS.map((c) => {
+      const n = iconsIn(c.id).length;
+      return `<button class="chip" data-cat="${c.id}" aria-current="${c.id === S.cat}">
+        <img src="${catIconURI(c)}" alt=""><span>${c.label}</span><span class="n">${n}</span></button>`;
+    }).join("");
+  }
+  $("#chips").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip");
+    if (!b || b.dataset.cat === S.cat) return;
+    S.cat = b.dataset.cat;
+    const list = currentList();
+    if (!list.some((i) => i.name === S.sel)) S.sel = list[0]?.name || null;
+    renderSheet(true);
+    syncHash();
+    $("#gridWrap").scrollTo({ top: 0, behavior: "smooth" });
+    b.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+  });
+
+  function renderGrid(animate = true) {
+    const list = currentList();
+    const c = CAT[S.cat];
+    $("#sheetSub").textContent = `${plural(iconsIn(S.cat).length, "icon")} · ${c.blurb}`;
+    $("#gridCount").textContent = S.q ? `${plural(list.length, "result")} for “${S.q.trim()}”` : `Showing ${plural(list.length, "icon")}`;
+    grid.dataset.canvas = S.canvas;
+    grid.style.setProperty("--isz", S.isz + "px");
+    grid.classList.toggle("static", !animate);
+    grid.innerHTML = list.map((i, k) => `
+      <div class="tile${S.favs.includes(i.name) ? " is-fav" : ""}" role="option" tabindex="${i.name === S.sel ? 0 : -1}"
+           data-name="${i.name}" aria-selected="${i.name === S.sel}" style="--i:${Math.min(k, 24)}" aria-label="${title(i.name)}">
+        <span class="tile-fav" data-ui="heartFill"></span>
+        <img src="${uri(i)}" alt="" loading="lazy">
+        <span class="tile-name">${i.name}</span>
+        <span class="tile-acts">
+          <span data-act="copy-svg" title="Copy SVG" data-ui="copy"></span>
+          <span data-act="copy-png" title="Copy PNG" data-ui="image"></span>
+          <span data-act="dl-png" title="Download PNG" data-ui="download"></span>
+        </span>
+      </div>`).join("");
+    fillGlyphs(grid);
+    renderEmpty(list);
+  }
+
+  function renderEmpty(list) {
+    const empty = $("#empty");
+    if (list.length) { empty.hidden = true; return; }
+    empty.hidden = false;
+    const fav = S.cat === "favorites" && !S.q, rec = S.cat === "recents" && !S.q;
+    const ic = BY[fav ? "heart" : rec ? "documents" : "search"];
+    empty.innerHTML = `<img src="${uri(ic, { style: "glass", theme: ui(), accent: false })}" alt="">
+      <h3>${fav ? "No favorites yet" : rec ? "Nothing here yet" : "No matches"}</h3>
+      <p>${fav ? "Tap the heart on any icon to keep it here." : rec ? "Icons you copy or download show up here." : `Nothing in ${CAT[S.cat].label} matches “${esc(S.q.trim())}”. Try another word or search All icons.`}</p>`;
+  }
+
+  function refreshImages() {
+    $$(".tile", grid).forEach((t) => {
+      const img = $("img", t);
+      img.src = uri(BY[t.dataset.name]);
+      img.animate?.([{ opacity: 0.2, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.34,1.4,.64,1)" });
+    });
+    grid.dataset.canvas = S.canvas;
+  }
+
+  /* ---------- Inspector ---------- */
+  const KEYLINE = `<svg class="keyline" viewBox="0 0 128 128" aria-hidden="true">
+      <rect class="soft" x="0" y="0" width="128" height="128"/>
+      <path class="soft" d="M64 0V128M0 64H128"/>
+      <circle class="soft" cx="64" cy="64" r="50"/>
+      <rect class="safe" x="12" y="12" width="104" height="104" rx="2"/>
+      <rect class="soft" x="14" y="14" width="100" height="100" rx="22"/>
+    </svg>`;
+
+  function renderInspector(animatePreview = true) {
+    const icon = BY[S.sel];
+    if (!icon) {
+      insp.innerHTML = `<div class="empty" style="padding-top:120px"><h3>Select an icon</h3><p>Its details and exports appear here.</p></div>`;
+      return;
+    }
+    const fav = S.favs.includes(icon.name);
+    const pngLabel = S.png >= 1024 ? `${S.png / 1024}K` : S.png;
+    const sizes = [16, 24, 32, 48, 64];
+    insp.innerHTML = `
+      <button class="icon-btn insp-close" data-act="insp-close" aria-label="Close details" data-ui="close"></button>
+      <div class="pv${S.grid ? " show-grid" : ""}" data-canvas="${S.canvas}">
+        <div class="pv-box"><img src="${uri(icon)}" alt="${title(icon.name)} icon" ${animatePreview ? "" : 'style="animation:none"'}>${KEYLINE}</div>
+        <div class="pv-tools">
+          <button data-act="grid" aria-pressed="${S.grid}" title="Show keylines (G)"><span data-ui="grid"></span>Keylines</button>
+          <button class="fav-btn" data-act="fav" aria-pressed="${fav}" title="Favorite (F)" aria-label="Favorite" data-ui="${fav ? "heartFill" : "heart"}"></button>
+        </div>
+        <div class="pv-file">${fileStem(icon)}.svg</div>
+      </div>
+
+      <div class="sizes" title="Optical sizes">
+        ${sizes.map((s) => `<div class="${S.style === "glass" && s < 48 ? "warn" : ""}">
+          <img src="${uri(icon)}" width="${s}" height="${s}" alt=""><span>${s}</span></div>`).join("")}
+      </div>
+
+      <div class="insp-head">
+        <h3>${title(icon.name)}</h3>
+        <div class="insp-meta">${CAT[icon.category].label} · 128 × 128 grid</div>
+        <div class="tags">${(icon.tags || []).map((t) => `<button data-tag="${t}">${t}</button>`).join("")}</div>
+      </div>
+
+      <div class="panel">
+        <div class="row"><span>Style</span>
+          <div class="seg" data-key="style"><span class="thumb"></span><button data-v="glass">Glass</button><button data-v="line">Line</button></div></div>
+        <div class="row"><span>Canvas</span>
+          <div class="seg" data-key="canvas"><span class="thumb"></span><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+        <div class="row"><span>Accent</span>
+          <button class="switch" role="switch" data-act="accent" aria-checked="${S.accent}" aria-label="Accent colour"></button></div>
+        <div class="row"><span>PNG size</span>
+          <div class="seg" data-key="png" style="--n:4"><span class="thumb"></span>
+            <button data-v="256">256</button><button data-v="512">512</button><button data-v="1024">1K</button><button data-v="4096">4K</button></div></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn" data-act="copy-svg"><span data-ui="copy"></span>Copy SVG</button>
+        <button class="btn" data-act="copy-png"><span data-ui="image"></span>Copy PNG</button>
+        <button class="btn" data-act="dl-svg"><span data-ui="download"></span>SVG</button>
+        <button class="btn primary" data-act="dl-png"><span data-ui="download"></span>PNG · ${pngLabel}</button>
+      </div>
+
+      <div class="dev-label">For developers</div>
+      <div class="dev">
+        <button class="btn" data-act="copy-jsx" title="${S.style === "line" ? "React component (currentColor)" : "React <img> snippet"}">JSX</button>
+        <button class="btn" data-act="copy-json" title="GlossLine JSON spec">JSON</button>
+        <button class="btn" data-act="copy-uri" title="Data URI">URI</button>
+      </div>
+
+      <p class="hint">${S.style === "glass"
+        ? "Glass is built for 48 px and up. Below that, switch to Line. Glass SVGs use filters, so place them with &lt;img&gt;."
+        : "Line works at any size and is safe to paste inline. The JSX export follows currentColor."}</p>
+      <div class="keys"><span><kbd>↵</kbd>Copy SVG</span><span><kbd>⇧↵</kbd>Copy PNG</span><span><kbd>F</kbd>Favorite</span><span><kbd>S</kbd>Style</span><span><kbd>G</kbd>Keylines</span></div>`;
+    fillGlyphs(insp);
+    syncControls();
+  }
+
+  function syncControls() {
+    $$(".seg").forEach((seg) => {
+      const key = seg.dataset.key;
+      const btns = $$("button", seg);
+      const idx = Math.max(0, btns.findIndex((b) => b.dataset.v === String(S[key])));
+      seg.style.setProperty("--n", btns.length);
+      seg.style.setProperty("--i", idx);
+      btns.forEach((b, k) => { b.setAttribute("aria-checked", k === idx); b.setAttribute("role", "radio"); });
+    });
+    const cb = $("#canvasBtn");
+    cb.innerHTML = glyph(S.canvas === "dark" ? "moon" : "sun");
+    cb.title = `Canvas: ${S.canvas} (click to switch)`;
+    $("#accentBtn").setAttribute("aria-pressed", S.accent);
+    syncDock();
+    $$('.switch[data-act="accent"]').forEach((s) => s.setAttribute("aria-checked", S.accent));
+    const r = $("#sizeRange");
+    r.value = S.isz;
+    r.style.setProperty("--p", ((S.isz - r.min) / (r.max - r.min)) * 100 + "%");
+  }
+
+  function setPref(key, v) {
+    if (key === "png") v = +v;
+    if (S[key] === v) return;
+    S[key] = v;
+    savePrefs();
+    if (key === "png") { renderInspector(false); return; }
+    refreshImages();
+    renderInspector(true);
+  }
+
+  sheet.addEventListener("click", (e) => {
+    const segBtn = e.target.closest(".seg button");
+    if (segBtn) { setPref(segBtn.closest(".seg").dataset.key, segBtn.dataset.v); return; }
+  });
+  $("#canvasBtn").addEventListener("click", () => setPref("canvas", S.canvas === "dark" ? "light" : "dark"));
+  $("#accentBtn").addEventListener("click", () => setPref("accent", !S.accent));
+  $("#closeBtn").addEventListener("click", closeSheet);
+  $("#scrim").addEventListener("click", closeSheet);
+  $("#zipBtn").addEventListener("click", downloadZip);
+  $("#sizeRange").addEventListener("input", (e) => {
+    S.isz = +e.target.value;
+    grid.style.setProperty("--isz", S.isz + "px");
+    syncControls();
+    savePrefs();
+  });
+
+  ss.addEventListener("input", () => {
+    S.q = ss.value;
+    $(".field", sheet).classList.toggle("has-text", !!S.q);
+    const list = currentList();
+    if (!list.some((i) => i.name === S.sel)) { S.sel = list[0]?.name || null; renderInspector(); }
+    renderGrid(true);
+  });
+  ss.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ss.value) { e.stopPropagation(); clearSheetSearch(); }
+    if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); focusSel(); }
+  });
+  function clearSheetSearch() { ss.value = ""; ss.dispatchEvent(new Event("input")); }
+  $("#sheetClear").addEventListener("click", (e) => { e.preventDefault(); clearSheetSearch(); ss.focus(); });
+
+  function select(name, { focus = false, show = false } = {}) {
+    if (!BY[name]) return;
+    const changed = S.sel !== name;
+    S.sel = name;
+    $$(".tile", grid).forEach((t) => {
+      const on = t.dataset.name === name;
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+      if (on && focus) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    });
+    if (changed) { renderInspector(true); syncHash(); }
+    if (show) { insp.classList.add("show"); sheet.classList.add("insp-open"); }
+  }
+  const focusSel = () => { const t = $(`.tile[data-name="${S.sel}"]`, grid) || $(".tile", grid); t && select(t.dataset.name, { focus: true }); };
+
+  grid.addEventListener("click", (e) => {
+    const t = e.target.closest(".tile");
+    if (!t) return;
+    const act = e.target.closest("[data-act]");
+    select(t.dataset.name, { show: !act });
+    if (act) run(act.dataset.act, BY[t.dataset.name]);
+  });
+  grid.addEventListener("dblclick", (e) => { const t = e.target.closest(".tile"); t && run("copy-svg", BY[t.dataset.name]); });
+
+  insp.addEventListener("click", (e) => {
+    const tag = e.target.closest("[data-tag]");
+    if (tag) { S.cat = "all"; ss.value = tag.dataset.tag; S.q = tag.dataset.tag; renderSheet(true); return; }
+    const a = e.target.closest("[data-act]");
+    if (a) run(a.dataset.act, BY[S.sel], a);
+  });
+
+  /* ---------- Actions ---------- */
+  async function run(act, icon, btn) {
+    if (!icon && !["grid", "accent", "insp-close"].includes(act)) return;
+    try {
+      switch (act) {
+        case "copy-svg": await copyText(svgText(icon)); toast("SVG copied", icon); touch(icon); break;
+        case "copy-png": await copyPNG(icon); toast(`PNG copied · ${S.png}px`, icon); touch(icon); break;
+        case "dl-svg": download(new Blob([svgText(icon)], { type: "image/svg+xml" }), fileStem(icon) + ".svg"); toast("SVG downloaded", icon); touch(icon); break;
+        case "dl-png": download(await pngBlob(icon, S.png), `${fileStem(icon)}-${S.png}.png`); toast(`PNG downloaded · ${S.png}px`, icon); touch(icon); break;
+        case "copy-jsx": await copyText(S.style === "line" ? GL.lineJSX(icon) : `<img src="/icons/${fileStem(icon)}.svg" width={48} height={48} alt="${title(icon.name)}" />`); toast(S.style === "line" ? "React component copied" : "JSX snippet copied"); touch(icon); break;
+        case "copy-json": await copyText(GL.spec(icon)); toast("JSON spec copied"); break;
+        case "copy-uri": await copyText(uri(icon)); toast("Data URI copied"); touch(icon); break;
+        case "fav": toggleFav(icon); return;
+        case "grid": S.grid = !S.grid; $(".pv", insp)?.classList.toggle("show-grid", S.grid); $('[data-act="grid"]', insp)?.setAttribute("aria-pressed", S.grid); return;
+        case "accent": setPref("accent", !S.accent); return;
+        case "insp-close": insp.classList.remove("show"); sheet.classList.remove("insp-open"); return;
+      }
+      if (btn) { btn.classList.remove("done"); void btn.offsetWidth; btn.classList.add("done"); }
+    } catch (err) {
+      console.error(err);
+      toast("Couldn't do that in this browser", null, true);
+    }
+  }
+
+  function toggleFav(icon) {
+    const i = S.favs.indexOf(icon.name);
+    if (i >= 0) S.favs.splice(i, 1); else S.favs.unshift(icon.name);
+    store.set("favs", S.favs);
+    const on = i < 0;
+    $(`.tile[data-name="${icon.name}"]`, grid)?.classList.toggle("is-fav", on);
+    const fb = $(".fav-btn", insp);
+    if (fb) { fb.setAttribute("aria-pressed", on); fb.innerHTML = glyph(on ? "heartFill" : "heart"); fb.classList.remove("pop"); void fb.offsetWidth; fb.classList.add("pop"); }
+    toast(on ? "Added to Favorites" : "Removed from Favorites", icon);
+    if (S.cat === "favorites") { renderGrid(false); if (!on) { S.sel = currentList()[0]?.name || null; renderInspector(); } }
+    refreshCounts();
+    refreshFolder("favorites");
+  }
+
+  function touch(icon) {
+    S.recents = [icon.name, ...S.recents.filter((n) => n !== icon.name)].slice(0, 24);
+    store.set("recents", S.recents);
+    S.recentsAt = Date.now();
+    store.set("recentsAt", S.recentsAt);
+    refreshCounts();
+    refreshFolder("recents");
+  }
+  function refreshFolder(id) {
+    const card = $(`.card[data-cat="${id}"] .card-art`);
+    if (card) card.innerHTML = folderHTML(CAT[id], false);
+  }
+
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return; }
+    const ta = Object.assign(document.createElement("textarea"), { value: text });
+    ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (!ok) throw new Error("copy failed");
+  }
+
+  async function pngBlob(icon, size, o = {}) {
+    const img = new Image();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText(icon, { ...o, size }));
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = c.height = size;
+    c.getContext("2d").drawImage(img, 0, 0, size, size);
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("png"))), "image/png"));
+  }
+
+  async function copyPNG(icon) {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("no clipboard image support");
+    try {
+      // Promise form keeps Safari's user-gesture requirement happy
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob(icon, S.png) })]);
+    } catch {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": await pngBlob(icon, S.png) })]);
+    }
+  }
+
+  function download(blob, name) {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /* ---------- ZIP (store-only, no dependency) ---------- */
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (u8) => { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  function zip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+      h.setUint16(8, 0, true); h.setUint16(10, 0, true); h.setUint16(12, 0x21, true);
+      h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true);
+      h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+      parts.push(h, name, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+      c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x21, true);
+      c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+      c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+      central.push(c, name);
+      offset += 30 + name.length + data.length;
+    }
+    const cdSize = central.reduce((s, p) => s + p.byteLength, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, end], { type: "application/zip" });
+  }
+
+  let zipping = false;
+  async function downloadZip() {
+    const list = currentList();
+    if (!list.length || zipping) { if (!list.length) toast("Nothing to download here", null, true); return; }
+    zipping = true;
+    const enc = new TextEncoder(), files = [];
+    try {
+      for (let k = 0; k < list.length; k++) {
+        const icon = list[k];
+        toast(`Packing ${k + 1} of ${list.length}…`, icon, false, true);
+        for (const style of ["glass", "line"]) for (const theme of ["light", "dark"]) {
+          files.push({ name: `svg/${style}/${theme}/${icon.name}.svg`, data: enc.encode(GL.render(icon, { style, theme })) });
+        }
+        for (const style of ["glass", "line"]) {
+          const b = await pngBlob(icon, 512, { style, theme: "light", accent: false });
+          files.push({ name: `png/${style}/${icon.name}-512.png`, data: new Uint8Array(await b.arrayBuffer()) });
+        }
+      }
+      const specs = list.map((i) => { const { category, tags, ...r } = i; return r; });
+      files.push({ name: "icons.json", data: enc.encode(JSON.stringify(specs, null, 2)) });
+      download(zip(files), `glossline-${S.cat}${S.q ? "-" + S.q.trim().replace(/\s+/g, "-") : ""}.zip`);
+      toast(`${plural(list.length, "icon")} zipped`);
+    } catch (err) {
+      console.error(err);
+      toast("Couldn't build the zip", null, true);
+    } finally { zipping = false; }
+  }
+
+  /* ---------- Toast ---------- */
+  let toastT;
+  function toast(msg, icon, isErr, sticky) {
+    const el = $("#toast");
+    el.innerHTML = `${icon ? `<img src="${uri(icon, { theme: "dark" })}" alt="">` : `<span class="t-ic">${glyph(isErr ? "close" : "check")}</span>`}<span>${esc(msg)}</span>`;
+    el.classList.add("show");
+    clearTimeout(toastT);
+    if (!sticky) toastT = setTimeout(() => el.classList.remove("show"), 1900);
+  }
+
+  /* ---------- Drag the sheet down to dismiss ---------- */
+  (() => {
+    let y0 = 0, t0 = 0, dy = 0, dragging = false;
+    const start = (e) => {
+      if (e.button !== 0 || e.target.closest("button, input, label, .seg")) return;
+      dragging = true; y0 = e.clientY; t0 = performance.now(); dy = 0;
+      sheet.classList.add("dragging");
+      e.currentTarget.setPointerCapture(e.pointerId);
+    };
+    const move = (e) => {
+      if (!dragging) return;
+      const d = e.clientY - y0;
+      dy = d > 0 ? d : d / 6;
+      sheet.style.transform = `translateY(${dy}px)`;
+      const p = Math.max(0, Math.min(1, dy / 400));
+      $("#scrim").style.opacity = 1 - p;
+    };
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      sheet.classList.remove("dragging");
+      $("#scrim").style.opacity = "";
+      const v = dy / (performance.now() - t0);
+      if (dy > 140 || (v > 0.6 && dy > 30)) closeSheet();
+      else sheet.style.transform = "";
+    };
+    for (const el of [$("#grabber"), $("#sheetHead")]) {
+      el.addEventListener("pointerdown", start);
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+    }
+  })();
+
+  /* ---------- Keyboard ---------- */
+  document.addEventListener("keydown", (e) => {
+    const mod = e.metaKey || e.ctrlKey;
+    const typing = !!e.target.matches?.("input, textarea");
+    if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      (isOpen() ? ss : hs).focus();
+      (isOpen() ? ss : hs).select();
+      return;
+    }
+    if (!typing && e.key === "/") { e.preventDefault(); (isOpen() ? ss : hs).focus(); return; }
+    if (e.key === "Escape") {
+      if (isOpen()) {
+        if (insp.classList.contains("show")) { insp.classList.remove("show"); sheet.classList.remove("insp-open"); }
+        else closeSheet();
+      }
+      return;
+    }
+    if (!isOpen() || typing || mod || e.altKey) return;
+
+    const list = currentList();
+    const idx = list.findIndex((i) => i.name === S.sel);
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length || 1;
+    const move = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols }[e.key];
+    if (move !== undefined && list.length) {
+      e.preventDefault();
+      const n = Math.max(0, Math.min(list.length - 1, (idx < 0 ? 0 : idx + move)));
+      select(list[n].name, { focus: true });
+      return;
+    }
+    const icon = BY[S.sel];
+    if (!icon) return;
+    const k = e.key.toLowerCase();
+    if (e.key === "Enter") { e.preventDefault(); run(e.shiftKey ? "copy-png" : "copy-svg", icon); }
+    else if (k === "f") run("fav", icon);
+    else if (k === "s") setPref("style", S.style === "glass" ? "line" : "glass");
+    else if (k === "g") run("grid", icon);
+    else if (k === "d") run("dl-png", icon);
+  });
+
+  /* ---------- Deep links: #folder/icon ---------- */
+  function syncHash() {
+    if (isOpen() || document.body.classList.contains("sheet-open")) history.replaceState(null, "", `#${S.cat}${S.sel ? "/" + S.sel : ""}`);
+  }
+  function fromHash() {
+    const [cat, sel] = decodeURIComponent(location.hash.slice(1)).split("/");
+    if (CAT[cat]) openSheet(cat, { sel: BY[sel] ? sel : undefined });
+  }
+
+  /* ---------- Boot ---------- */
+  function boot() {
+    fillGlyphs();
+    $("#eyebrowCount").textContent = `v${D.version} · ${plural(ICONS.length, "icon")}`;
+    hs.placeholder = `Search ${ICONS.length} icons`;
+    renderBento();
+    renderHints();
+    syncControls();
+    fromHash();
+  }
+  mqDark.addEventListener("change", () => { renderBento(); if (isOpen()) renderChips(); });
+  boot();
+})();

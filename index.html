@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title>GlossLine Icons</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="stage" id="stage">
+    <section class="hero">
+      <div class="intro">
+        <div class="eyebrow rise" style="--d:0">
+          <span class="eyebrow-mark"></span>
+          <span>GlossLine</span>
+          <span class="eyebrow-sep"></span>
+          <span class="eyebrow-dim" id="eyebrowCount">v1.0</span>
+        </div>
+        <h1 class="rise" style="--d:1">Icons with depth.<span>Glass and line, drawn by hand.</span></h1>
+
+        <div class="search rise" style="--d:2" id="heroSearchWrap">
+          <label class="search-field">
+            <span class="search-glyph" data-ui="search"></span>
+            <input id="heroSearch" type="text" autocomplete="off" spellcheck="false" placeholder="Search icons" aria-label="Search icons" aria-controls="spot" aria-expanded="false" />
+            <kbd class="kbd" id="kbdHint">⌘K</kbd>
+          </label>
+          <div class="spot" id="spot" role="listbox" aria-label="Search results"></div>
+        </div>
+
+        <div class="hints rise" style="--d:3" id="hints"></div>
+      </div>
+
+      <div class="bento" id="bento" aria-label="Icon folders"></div>
+    </section>
+  </main>
+
+  <div class="scrim" id="scrim"></div>
+
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true">
+    <div class="grabber" id="grabber"><span></span></div>
+
+    <header class="sheet-head" id="sheetHead">
+      <div class="sh-title">
+        <img class="sh-icon" id="sheetIcon" alt="" />
+        <div>
+          <h2 id="sheetTitle">All icons</h2>
+          <p id="sheetSub">0 icons</p>
+        </div>
+      </div>
+
+      <label class="field">
+        <span data-ui="search"></span>
+        <input id="sheetSearch" type="text" autocomplete="off" spellcheck="false" placeholder="Search in folder" aria-label="Search in folder" />
+        <button class="field-clear" id="sheetClear" aria-label="Clear search" data-ui="close"></button>
+      </label>
+
+      <div class="sh-tools">
+        <div class="seg" data-key="style" role="radiogroup" aria-label="Style">
+          <span class="thumb"></span>
+          <button data-v="glass" role="radio">Glass</button>
+          <button data-v="line" role="radio">Line</button>
+        </div>
+        <button class="icon-btn" id="canvasBtn" aria-label="Toggle canvas light or dark" title="Canvas: light / dark"></button>
+        <button class="icon-btn accent-btn" id="accentBtn" aria-label="Toggle accent colour" aria-pressed="false" title="Accent"><span class="accent-dot"></span></button>
+        <button class="pill-btn" id="zipBtn" title="Download every icon in view as a .zip"><span data-ui="archive"></span><span>Download .zip</span></button>
+        <button class="icon-btn close-btn" id="closeBtn" aria-label="Close" data-ui="close"></button>
+      </div>
+    </header>
+
+    <nav class="chips" id="chips" aria-label="Folders"></nav>
+
+    <div class="sheet-body">
+      <div class="grid-wrap" id="gridWrap">
+        <div class="grid-bar">
+          <span id="gridCount"></span>
+          <label class="size-ctl" title="Preview size">
+            <span data-ui="small"></span>
+            <input type="range" id="sizeRange" min="32" max="88" step="4" value="56" aria-label="Preview size" />
+            <span data-ui="large"></span>
+          </label>
+        </div>
+        <div class="grid" id="grid" role="listbox" aria-label="Icons"></div>
+        <div class="empty" id="empty" hidden></div>
+      </div>
+      <aside class="inspector" id="inspector" aria-label="Icon details"></aside>
+    </div>
+
+    <!-- Mobile dock: quick folders + style, like an app's bottom bar -->
+    <nav class="dock" id="dock" aria-label="Quick controls">
+      <button class="dock-ic" data-dock="recents" aria-label="Recents" data-ui="clock"></button>
+      <span class="dock-seg">
+        <button data-dock-style="glass">Glass</button>
+        <button data-dock-style="line">Line</button>
+      </span>
+      <button class="dock-ic" data-dock="canvas" aria-label="Toggle canvas"></button>
+      <button class="dock-ic" data-dock="favorites" aria-label="Favorites" data-ui="heart"></button>
+    </nav>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="icons.js"></script>
+  <script src="glossline.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
