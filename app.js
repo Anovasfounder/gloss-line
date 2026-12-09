@@ -9,6 +9,7 @@
 
   const D = window.GLOSSLINE_DATA;
   const GL = window.GlossLine;
+  const styles = GL.styles;
   const ICONS = D.icons;
   const BY = Object.fromEntries(ICONS.map((i) => [i.name, i]));
   const $ = (s, el = document) => el.querySelector(s);
@@ -63,7 +64,7 @@
   };
   const prefs = store.get("prefs", {});
   const S = {
-    style: prefs.style || "glass",
+    style: GL.getStyle(prefs.style).id,
     canvas: prefs.canvas || (mqDark.matches ? "dark" : "light"),
     color: prefs.color || (prefs.accent ? "accent" : "none"),
     png: prefs.png || 1024,
@@ -108,10 +109,14 @@
 
   /* ---------- Rendering helpers ---------- */
   const uriCache = new Map();
+  const uriCacheLimit = ICONS.length * 5;
   function uri(icon, o = {}) {
     const style = o.style || S.style, theme = o.theme || S.canvas, accent = o.accent ?? accentArg();
     const k = `${icon.name}|${style}|${theme}|${accent}`;
-    if (!uriCache.has(k)) uriCache.set(k, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(GL.render(icon, { style, theme, accent })));
+    if (!uriCache.has(k)) {
+      if (uriCache.size >= uriCacheLimit) uriCache.delete(uriCache.keys().next().value);
+      uriCache.set(k, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(GL.render(icon, { style, theme, accent })));
+    }
     return uriCache.get(k);
   }
   /* ---------- Colour ---------- */
@@ -308,7 +313,7 @@
 
   function cardCount(c) {
     const n = iconsIn(c.id).length;
-    if (c.id === "all") return `${plural(n, "icon")} · Glass & Line`;
+    if (c.id === "all") return `${plural(n, "icon")} · ${styles.map((style) => style.label).join(" & ")}`;
     if (!n && c.id === "favorites") return "Nothing saved yet";
     if (!n && c.id === "recents") return "Nothing copied yet";
     return plural(n, "icon");
@@ -469,10 +474,18 @@
 
   /* ---------- Sheet ---------- */
   const sheet = $("#sheet"), grid = $("#grid"), insp = $("#inspector"), ss = $("#sheetSearch");
-  let lastFocus = null;
+  const stage = $("#stage");
+  let lastFocus = null, sheetFocusTimer = 0, closeTimer = 0;
+  let stopOpeningMorph = null, stopClosingMorph = null;
   const isOpen = () => sheet.classList.contains("open");
 
   function openSheet(cat, o = {}) {
+    if (o.from && isOpen()) return;
+    clearTimeout(closeTimer);
+    clearTimeout(sheetFocusTimer);
+    stopOpeningMorph?.();
+    stopClosingMorph?.();
+    sheet.style.transform = "";
     lastFocus = o.from || document.activeElement;
     S.cat = cat;
     S.q = o.q || "";
@@ -484,29 +497,35 @@
     sheet.setAttribute("aria-hidden", "false");
     const fromCard = o.from && o.from.classList.contains("card") && isCompact() && !reduceMotion.matches ? o.from : null;
     const cardRect = fromCard && fromCard.getBoundingClientRect();
-    $("#stage").inert = true;
+    stage.inert = true;
     document.body.classList.add("sheet-open");
     if (fromCard) morphOpen(fromCard, cardRect);
     else requestAnimationFrame(() => sheet.classList.add("open"));
     syncHash();
-    if (matchMedia("(min-width: 981px)").matches && S.q) setTimeout(() => ss.focus({ preventScroll: true }), 420);
-    else setTimeout(() => sheet.focus?.(), 420);
+    const focusTarget = matchMedia("(min-width: 981px)").matches && S.q ? ss : sheet;
+    sheetFocusTimer = setTimeout(() => {
+      if (isOpen() && !sheet.contains(document.activeElement)) focusTarget.focus({ preventScroll: true });
+    }, fromCard ? 880 : 420);
   }
 
   function closeSheet() {
     if (!isOpen()) return;
-    const back = lastFocus && lastFocus.classList?.contains("card") && isCompact() && !reduceMotion.matches && !sheet.style.transform ? lastFocus : null;
-    if (back) morphClose(back);
-    sheet.style.transform = "";
+    clearTimeout(sheetFocusTimer);
+    clearTimeout(skelT);
+    const back = lastFocus?.isConnected && lastFocus.matches(".card") && isCompact() && !reduceMotion.matches ? lastFocus : null;
+    const from = back && (document.querySelector(".morph") || sheet).getBoundingClientRect();
+    stopOpeningMorph?.();
+    const returning = back && morphClose(back, from);
+    if (!returning) sheet.style.transform = "";
     sheet.classList.add("closing");
     sheet.classList.remove("open");
     sheet.setAttribute("aria-hidden", "true");
     document.body.classList.remove("sheet-open");
     insp.classList.remove("show");
     sheet.classList.remove("insp-open");
-    $("#stage").inert = false;
+    stage.inert = false;
     history.replaceState(null, "", location.pathname + location.search);
-    setTimeout(() => sheet.classList.remove("closing"), 640);
+    if (!returning) closeTimer = setTimeout(() => sheet.classList.remove("closing"), 640);
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
   }
 
@@ -540,35 +559,61 @@
       { duration: 560, easing: EASE, fill: "forwards" });
     skel.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }],
       { duration: 380, delay: 260, easing: EASE, fill: "forwards" });
-    setTimeout(() => sheet.classList.add("reveal"), 560);
-    setTimeout(() => { el.remove(); sheet.classList.remove("morph-in", "reveal"); }, 900);
+    const reveal = setTimeout(() => sheet.classList.add("reveal"), 560);
+    const done = setTimeout(() => stopOpeningMorph?.(), 900);
+    stopOpeningMorph = () => {
+      clearTimeout(reveal);
+      clearTimeout(done);
+      el.remove();
+      sheet.classList.remove("morph-in", "reveal");
+      stopOpeningMorph = null;
+    };
   }
 
-  function morphClose(card) {
-    const from = sheet.getBoundingClientRect();
-    // measure where the card will rest once the stage scales back
-    const stage = $("#stage");
-    stage.style.transition = "none";
-    document.body.classList.remove("sheet-open");
-    const to = card.getBoundingClientRect();
-    document.body.classList.add("sheet-open");
-    void stage.offsetWidth;
-    stage.style.transition = "";
-    const el = buildMorph(card);
-    const skel = $(".morph-skel", el);
-    skel.style.opacity = 1;
+  function morphClose(card, from) {
+    if (!from.width || !from.height) return false;
+    const frame = stage.getBoundingClientRect();
+    const box = card.getBoundingClientRect();
+    const scaleX = frame.width / stage.offsetWidth;
+    const scaleY = frame.height / stage.offsetHeight;
+    const to = {
+      left: stage.offsetLeft + (box.left - frame.left) / scaleX,
+      top: stage.offsetTop + (box.top - frame.top) / scaleY,
+      width: box.width / scaleX,
+      height: box.height / scaleY,
+    };
+    if (to.top + to.height <= 0 || to.top >= stage.offsetHeight) return false;
+
+    // Size the cover once. Transform it toward the card while the real folder reappears underneath.
+    const el = document.createElement("div");
+    el.className = "morph-return";
+    el.setAttribute("aria-hidden", "true");
+    Object.assign(el.style, rectKF(from, "24px"));
+    el.style.backgroundColor = getComputedStyle(sheet).backgroundColor;
+    document.body.appendChild(el);
     sheet.classList.add("morph-out");
-    el.animate([{ ...rectKF(from, "24px"), backgroundColor: getComputedStyle(sheet).backgroundColor }, { ...rectKF(to, "28px"), backgroundColor: "rgba(0,0,0,0)" }],
-      { duration: 560, easing: EASE, fill: "forwards" });
-    skel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
-    $(".morph-art", el).animate([{ transform: "translate(-50%, -50%) scale(.42)", top: "70px", opacity: 0 },
-                                 { transform: "translate(-50%, -50%) scale(1)", top: "50%", opacity: 1 }],
-      { duration: 560, easing: EASE, fill: "forwards" });
-    card.style.visibility = "hidden";
-    setTimeout(() => { card.style.visibility = ""; el.remove(); sheet.classList.remove("morph-out"); }, 580);
+    const animation = el.animate([
+      { transform: "translate3d(0, 0, 0) scale(1)" },
+      { transform: `translate3d(${to.left - from.left}px, ${to.top - from.top}px, 0) scale(${to.width / from.width}, ${to.height / from.height})` },
+    ], { duration: 360, easing: EASE, fill: "forwards" });
+    el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.28 }, { opacity: 0 }],
+      { duration: 360, fill: "forwards" });
+    stopClosingMorph = () => {
+      animation.onfinish = null;
+      el.remove();
+      sheet.style.transform = "";
+      sheet.classList.remove("morph-out", "closing");
+      stopClosingMorph = null;
+    };
+    animation.onfinish = stopClosingMorph;
+    return true;
   }
 
   /* ---------- Mobile dock ---------- */
+  const styleButtons = (attribute) => styles.map(({ id, label }) =>
+    `<button ${attribute}="${id}">${label}</button>`).join("");
+  const styleSegment = () => `<span class="thumb"></span>${styleButtons("data-v")}`;
+
   function syncDock() {
     $$("[data-dock-style]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.dockStyle === S.style));
     $$('[data-dock="recents"], [data-dock="favorites"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.dock === S.cat));
@@ -654,9 +699,9 @@
     grid.classList.toggle("static", !animate);
     grid.innerHTML = list.map((i, k) => `
       <div class="tile${S.favs.includes(i.name) ? " is-fav" : ""}" role="option" tabindex="${i.name === S.sel ? 0 : -1}"
-           data-name="${i.name}" aria-selected="${i.name === S.sel}" style="--i:${Math.min(k, 24)}" aria-label="${title(i.name)}">
+           data-name="${i.name}" aria-selected="${i.name === S.sel}"${k < 24 ? ` style="--i:${k}"` : ""} aria-label="${title(i.name)}">
         <span class="tile-fav" data-ui="heartFill"></span>
-        <img src="${uri(i)}" alt="" loading="lazy">
+        <img src="${uri(i)}" alt="" loading="lazy" decoding="async">
         <span class="tile-name">${i.name}</span>
         <span class="tile-acts">
           <span data-act="copy-svg" title="Copy SVG" data-ui="copy"></span>
@@ -680,10 +725,13 @@
   }
 
   function refreshImages() {
-    $$(".tile", grid).forEach((t) => {
+    $$(".tile[data-name]", grid).forEach((t) => {
       const img = $("img", t);
+      const wasLoaded = img.complete && img.naturalWidth > 0;
       img.src = uri(BY[t.dataset.name]);
-      img.animate?.([{ opacity: 0.2, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.34,1.4,.64,1)" });
+      if (wasLoaded && !reduceMotion.matches) {
+        img.animate?.([{ opacity: 0.2, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.34,1.4,.64,1)" });
+      }
     });
     grid.dataset.canvas = S.canvas;
   }
@@ -707,11 +755,16 @@
     .replace(/(&lt;\/?)([\w.-]+)/g, "$1<span class='t'>$2</span>")
     .replace(/(&quot;[^&]*?&quot;)/g, "<span class='s'>$1</span>");
 
+  function reactSnippet(icon) {
+    const { react } = GL.getStyle(S.style);
+    return react ? react(icon) : `<img src="/icons/${fileStem(icon)}.svg" width={48} height={48} alt="${title(icon.name)}" />`;
+  }
+
   function snippets(icon) {
     const stem = fileStem(icon), t = title(icon.name);
     return [
       { id: "html", label: "HTML", code: `<img src="icons/${stem}.svg" width="48" height="48" alt="${t}">` },
-      { id: "react", label: S.style === "line" ? "React component" : "React", code: S.style === "line" ? GL.lineJSX(icon) : `<img src="/icons/${stem}.svg" width={48} height={48} alt="${t}" />` },
+      { id: "react", label: GL.getStyle(S.style).react ? "React component" : "React", code: reactSnippet(icon) },
       { id: "css", label: "CSS", code: `.icon-${icon.name} {\n  width: 48px;\n  height: 48px;\n  background: url("icons/${stem}.svg") center / contain no-repeat;\n}` },
       { id: "svg", label: "SVG", code: framed(icon) },
       { id: "json", label: "JSON spec", code: GL.spec(icon) },
@@ -733,6 +786,7 @@
       return;
     }
     const fav = S.favs.includes(icon.name);
+    const style = GL.getStyle(S.style);
     const ext = S.fmt.toUpperCase();
     const custom = !SIZE_PRESETS.includes(S.png);
     const tab = S.tab === "code"
@@ -746,7 +800,7 @@
         <div class="g-label">Appearance</div>
         <div class="panel bz"><div class="bz-in">
           <div class="row"><span>Style</span>
-            <div class="seg" data-key="style"><span class="thumb"></span><button data-v="glass">Glass</button><button data-v="line">Line</button></div></div>
+            <div class="seg" data-key="style" aria-label="Style" role="radiogroup">${styleSegment()}</div></div>
         </div></div>
       </div>
 
@@ -815,13 +869,13 @@
       </div>
 
       <div class="sizes" title="Optical sizes">
-        ${[16, 24, 32, 48, 64].map((s) => `<div class="${S.style === "glass" && s < 48 ? "warn" : ""}">
+        ${[16, 24, 32, 48, 64].map((s) => `<div class="${s < style.previewMin ? "warn" : ""}">
           <img src="${uri(icon)}" width="${s}" height="${s}" alt=""><span>${s}</span></div>`).join("")}
       </div>
 
       <div class="insp-head">
         <h3>${title(icon.name)}</h3>
-        <div class="insp-meta">${CAT[icon.category].label}<i></i>128 × 128 grid<i></i>${S.style === "glass" ? "Glass" : "Line"}</div>
+        <div class="insp-meta">${CAT[icon.category].label}<i></i>128 × 128 grid<i></i>${style.label}</div>
         <div class="tags">${(icon.tags || []).map((t) => `<button data-tag="${t}">${t}</button>`).join("")}</div>
       </div>
 
@@ -829,9 +883,7 @@
 
       ${tab}
 
-      <p class="hint">${S.style === "glass"
-        ? "Glass is built for 48 px and up. Below that, switch to Line. Glass SVGs use filters, so place them with &lt;img&gt;."
-        : "Line works at any size and is safe to paste inline. The React export follows currentColor."}</p>
+      <p class="hint">${esc(style.hint)}</p>
       <div class="keys"><span><kbd>↵</kbd>Copy SVG</span><span><kbd>⇧↵</kbd>Copy PNG</span><span><kbd>F</kbd>Favorite</span><span><kbd>S</kbd>Style</span><span><kbd>G</kbd>Keylines</span><span><kbd>C</kbd>Shuffle colour</span></div>`;
     fillGlyphs(insp);
     syncControls();
@@ -1033,7 +1085,7 @@
           download(zip(files), `${fileStem(icon)}-${base}-set.zip`);
           toast(`@1x @2x @3x set · ${base}px base`, icon); touch(icon); break;
         }
-        case "copy-jsx": await copyText(S.style === "line" ? GL.lineJSX(icon) : `<img src="/icons/${fileStem(icon)}.svg" width={48} height={48} alt="${title(icon.name)}" />`); toast(S.style === "line" ? "React component copied" : "JSX snippet copied"); touch(icon); break;
+        case "copy-jsx": await copyText(reactSnippet(icon)); toast(GL.getStyle(S.style).react ? "React component copied" : "JSX snippet copied"); touch(icon); break;
         case "copy-json": await copyText(GL.spec(icon)); toast("JSON spec copied"); break;
         case "copy-uri": await copyText(dataURI(framed(icon))); toast("Data URI copied"); touch(icon); break;
         case "fav": toggleFav(icon); return;
@@ -1154,10 +1206,10 @@
       for (let k = 0; k < list.length; k++) {
         const icon = list[k];
         toast(`Packing ${k + 1} of ${list.length}…`, icon, false, true);
-        for (const style of ["glass", "line"]) for (const theme of ["light", "dark"]) {
+        for (const { id: style } of styles) for (const theme of ["light", "dark"]) {
           files.push({ name: `svg/${style}/${theme}/${icon.name}.svg`, data: enc.encode(GL.render(icon, { style, theme })) });
         }
-        for (const style of ["glass", "line"]) {
+        for (const { id: style } of styles) {
           const b = await pngBlob(icon, 512, { style, theme: "light", accent: false, raw: true });
           files.push({ name: `png/${style}/${icon.name}-512.png`, data: new Uint8Array(await b.arrayBuffer()) });
         }
@@ -1220,7 +1272,7 @@
   document.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const typing = !!e.target.matches?.("input, textarea");
-    if (mod && !e.altKey && ["+", "=", "-", "0"].includes(e.key)) {
+    if (mod && !e.altKey && ["+", "=", "-"].includes(e.key)) {
       e.preventDefault();
       return;
     }
@@ -1255,7 +1307,10 @@
     const k = e.key.toLowerCase();
     if (e.key === "Enter") { e.preventDefault(); run(e.shiftKey ? "copy-png" : "copy-svg", icon); }
     else if (k === "f") run("fav", icon);
-    else if (k === "s") setPref("style", S.style === "glass" ? "line" : "glass");
+    else if (k === "s") {
+      const index = styles.findIndex(({ id }) => id === S.style);
+      setPref("style", styles[(index + 1) % styles.length].id);
+    }
     else if (k === "g") run("grid", icon);
     else if (k === "c") shuffleColour($("#accentBtn"));
     else if (k === "d") run("dl-png", icon);
@@ -1344,6 +1399,8 @@
   /* ---------- Boot ---------- */
   function boot() {
     applyGrain();
+    $(".sh-tools .seg[data-key=style]").innerHTML = styleSegment();
+    $(".dock-seg").innerHTML = styleButtons("data-dock-style");
     fillGlyphs();
     $("#eyebrowCount").textContent = `v${D.version} · ${plural(ICONS.length, "icon")}`;
     $("#searchCount").textContent = plural(ICONS.length, "icon");

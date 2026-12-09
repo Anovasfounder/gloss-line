@@ -80,7 +80,7 @@
 
   <div class="scrim" id="scrim"></div>
 
-  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true">
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" aria-hidden="true" tabindex="-1">
     <div class="grabber" id="grabber"><span></span></div>
 
     <header class="sheet-head" id="sheetHead">
@@ -99,11 +99,7 @@
       </label>
 
       <div class="sh-tools">
-        <div class="seg" data-key="style" role="radiogroup" aria-label="Style">
-          <span class="thumb"></span>
-          <button data-v="glass" role="radio">Glass</button>
-          <button data-v="line" role="radio">Line</button>
-        </div>
+        <div class="seg" data-key="style" role="radiogroup" aria-label="Style"></div>
         <button class="icon-btn" id="canvasBtn" aria-label="Toggle canvas light or dark" title="Canvas: light / dark"></button>
         <button class="icon-btn accent-btn" id="accentBtn" aria-label="Shuffle colour" aria-pressed="false" title="Shuffle colour · ⇧-click for mono"><span class="accent-dot"></span></button>
         <button class="pill-btn" id="zipBtn" title="Download every icon in view as a .zip"><span data-ui="archive"></span><span>Download .zip</span></button>
@@ -132,10 +128,7 @@
     <!-- Mobile dock: quick folders + style, like an app's bottom bar -->
     <nav class="dock" id="dock" aria-label="Quick controls">
       <button class="dock-ic" data-dock="recents" aria-label="Recents" data-ui="clock"></button>
-      <span class="dock-seg">
-        <button data-dock-style="glass">Glass</button>
-        <button data-dock-style="line">Line</button>
-      </span>
+      <span class="dock-seg"></span>
       <button class="dock-ic" data-dock="canvas" aria-label="Toggle canvas"></button>
       <button class="dock-ic" data-dock="favorites" aria-label="Favorites" data-ui="heart"></button>
     </nav>

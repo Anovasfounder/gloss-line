@@ -97,6 +97,19 @@
     return JSON.stringify(rest, null, 2);
   }
 
-  window.GlossLine = { THEMES, ACCENT, glass, line, lineJSX, spec,
-    render: (icon, o = {}) => (o.style === "line" ? line : glass)(icon, o.theme || "light", o.accent || false, o.size || 128) };
+  const styles = [
+    {
+      id: "glass", label: "Glass", render: glass, previewMin: 48,
+      hint: "Glass is built for 48 px and up. Below that, switch to Line. Glass SVGs use filters, so place them with <img>.",
+    },
+    {
+      id: "line", label: "Line", render: line, previewMin: 0, react: lineJSX,
+      hint: "Line works at any size and is safe to paste inline. The React export follows currentColor.",
+    },
+  ];
+  const styleById = new Map(styles.map((style) => [style.id, style]));
+  const getStyle = (id) => styleById.get(id) || styles[0];
+
+  window.GlossLine = { THEMES, ACCENT, glass, line, lineJSX, spec, styles, getStyle,
+    render: (icon, o = {}) => getStyle(o.style).render(icon, o.theme || "light", o.accent || false, o.size || 128) };
 })();

@@ -1,6 +1,6 @@
 # GlossLine Icons
 
-A one-screen icon library for the GlossLine family. No build step and no dependencies.
+A one-screen library of 200 GlossLine icons in Glass and Line. No build step and no dependencies.
 
 ## Run
 
@@ -31,6 +31,10 @@ Append its JSON spec (the same format as `glossline-icons.md` §7) to `icons` in
 ```
 
 Every variant (Glass or Line, light or dark, accent) and every export is generated from the spec.
+
+## Add a style
+
+Register the style in `glossline.js` with an ID, label, renderer, minimum preview size, and preview help text. The renderer takes the icon spec, theme, accent, and size and returns an SVG. The style pickers, keyboard shortcut, and ZIP export read the same registry.
 
 ## Add a folder
 
