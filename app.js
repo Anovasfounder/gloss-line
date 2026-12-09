@@ -14,6 +14,16 @@
   const BY = Object.fromEntries(ICONS.map((i) => [i.name, i]));
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  function showIn(container, item, axis = "top") {
+    const outer = container.getBoundingClientRect();
+    const inner = item.getBoundingClientRect();
+    const end = axis === "top" ? "bottom" : "right";
+    const inset = 8;
+    const startDelta = inner[axis] - outer[axis] - inset;
+    const endDelta = inner[end] - outer[end] + inset;
+    const delta = startDelta < 0 ? startDelta : Math.max(0, endDelta);
+    if (delta) container.scrollBy({ [axis]: delta });
+  }
   const mqDark = matchMedia("(prefers-color-scheme: dark)");
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -443,7 +453,7 @@
   function markSpot() {
     $$("[data-k]", spot).forEach((r) => r.classList.toggle("active", +r.dataset.k === spotIdx));
     const a = $("[data-k].active", spot);
-    a && a.scrollIntoView({ block: "nearest" });
+    if (a) showIn(spot, a);
   }
   function closeSpot() { spot.classList.remove("open"); hs.setAttribute("aria-expanded", "false"); }
   function chooseSpot(k = spotIdx) {
@@ -475,9 +485,28 @@
   /* ---------- Sheet ---------- */
   const sheet = $("#sheet"), grid = $("#grid"), insp = $("#inspector"), ss = $("#sheetSearch");
   const stage = $("#stage");
+  const gridWrap = $("#gridWrap"), chips = $("#chips");
+  const viewport = window.visualViewport;
   let lastFocus = null, sheetFocusTimer = 0, closeTimer = 0;
   let stopOpeningMorph = null, stopClosingMorph = null;
   const isOpen = () => sheet.classList.contains("open");
+
+  if (viewport) {
+    const fitSheet = () => {
+      const root = document.documentElement;
+      const constrained = viewport.scale !== 1 || viewport.offsetLeft || viewport.offsetTop ||
+        viewport.height + 1 < root.clientHeight || viewport.width + 1 < root.clientWidth;
+      const bounds = { width: viewport.width, height: viewport.height, left: viewport.offsetLeft, top: viewport.offsetTop };
+      for (const [edge, value] of Object.entries(bounds)) {
+        const prop = "--visible-" + edge;
+        if (constrained) sheet.style.setProperty(prop, value + "px");
+        else sheet.style.removeProperty(prop);
+      }
+    };
+    viewport.addEventListener("resize", fitSheet);
+    viewport.addEventListener("scroll", fitSheet);
+    fitSheet();
+  }
 
   function openSheet(cat, o = {}) {
     if (o.from && isOpen()) return;
@@ -493,6 +522,8 @@
     const list = currentList();
     S.sel = o.sel || (list[0] && list[0].name) || null;
     renderSheet(true);
+    gridWrap.scrollTop = 0;
+    insp.scrollTop = 0;
     sheet.classList.remove("closing");
     sheet.setAttribute("aria-hidden", "false");
     const fromCard = o.from && o.from.classList.contains("card") && isCompact() && !reduceMotion.matches ? o.from : null;
@@ -502,9 +533,10 @@
     if (fromCard) morphOpen(fromCard, cardRect);
     else requestAnimationFrame(() => sheet.classList.add("open"));
     syncHash();
-    const focusTarget = matchMedia("(min-width: 981px)").matches && S.q ? ss : sheet;
     sheetFocusTimer = setTimeout(() => {
-      if (isOpen() && !sheet.contains(document.activeElement)) focusTarget.focus({ preventScroll: true });
+      if (!isOpen() || sheet.contains(document.activeElement)) return;
+      const focusTarget = sheet.clientWidth > 980 && S.q ? ss : sheet;
+      focusTarget.focus({ preventScroll: true });
     }, fromCard ? 880 : 420);
   }
 
@@ -671,13 +703,14 @@
   }
 
   function renderChips() {
-    $("#chips").innerHTML = CATS.map((c) => {
+    chips.innerHTML = CATS.map((c) => {
       const n = iconsIn(c.id).length;
       return `<button class="chip" data-cat="${c.id}" aria-current="${c.id === S.cat}">
         <img src="${catIconURI(c)}" alt=""><span>${c.label}</span><span class="n">${n}</span></button>`;
     }).join("");
+    if (isOpen()) showIn(chips, $('[aria-current="true"]', chips), "left");
   }
-  $("#chips").addEventListener("click", (e) => {
+  chips.addEventListener("click", (e) => {
     const b = e.target.closest(".chip");
     if (!b || b.dataset.cat === S.cat) return;
     S.cat = b.dataset.cat;
@@ -685,8 +718,7 @@
     if (!list.some((i) => i.name === S.sel)) S.sel = list[0]?.name || null;
     renderSheet(true);
     syncHash();
-    $("#gridWrap").scrollTo({ top: 0, behavior: "smooth" });
-    b.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
+    gridWrap.scrollTop = 0;
   });
 
   function renderGrid(animate = true) {
@@ -1019,7 +1051,7 @@
     if (e.key === "ArrowDown" || e.key === "Enter") { e.preventDefault(); focusSel(); }
   });
   function clearSheetSearch() { ss.value = ""; ss.dispatchEvent(new Event("input")); }
-  $("#sheetClear").addEventListener("click", (e) => { e.preventDefault(); clearSheetSearch(); ss.focus(); });
+  $("#sheetClear").addEventListener("click", (e) => { e.preventDefault(); clearSheetSearch(); ss.focus({ preventScroll: true }); });
 
   function select(name, { focus = false, show = false } = {}) {
     if (!BY[name]) return;
@@ -1029,7 +1061,10 @@
       const on = t.dataset.name === name;
       t.setAttribute("aria-selected", on);
       t.tabIndex = on ? 0 : -1;
-      if (on && focus) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+      if (on && focus) {
+        t.focus({ preventScroll: true });
+        showIn(gridWrap, t);
+      }
     });
     if (changed) { renderInspector(true); syncHash(); }
     if (show) { insp.classList.add("show"); sheet.classList.add("insp-open"); }
@@ -1238,26 +1273,26 @@
   (() => {
     let y0 = 0, t0 = 0, dy = 0, dragging = false;
     const start = (e) => {
-      if (e.button !== 0 || e.target.closest("button, input, label, .seg")) return;
+      if (!e.isPrimary || e.button !== 0 || e.target.closest("button, input, label, .seg")) return;
       dragging = true; y0 = e.clientY; t0 = performance.now(); dy = 0;
       sheet.classList.add("dragging");
       e.currentTarget.setPointerCapture(e.pointerId);
     };
     const move = (e) => {
-      if (!dragging) return;
+      if (!dragging || !e.isPrimary) return;
       const d = e.clientY - y0;
       dy = d > 0 ? d : d / 6;
       sheet.style.transform = `translateY(${dy}px)`;
       const p = Math.max(0, Math.min(1, dy / 400));
       $("#scrim").style.opacity = 1 - p;
     };
-    const end = () => {
-      if (!dragging) return;
+    const end = (e) => {
+      if (!dragging || !e.isPrimary) return;
       dragging = false;
       sheet.classList.remove("dragging");
       $("#scrim").style.opacity = "";
       const v = dy / (performance.now() - t0);
-      if (dy > 140 || (v > 0.6 && dy > 30)) closeSheet();
+      if (e.type === "pointerup" && (dy > 140 || (v > 0.6 && dy > 30))) closeSheet();
       else sheet.style.transform = "";
     };
     for (const el of [$("#grabber"), $("#sheetHead")]) {
@@ -1278,11 +1313,11 @@
     }
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      (isOpen() ? ss : hs).focus();
+      (isOpen() ? ss : hs).focus({ preventScroll: true });
       (isOpen() ? ss : hs).select();
       return;
     }
-    if (!typing && e.key === "/") { e.preventDefault(); (isOpen() ? ss : hs).focus(); return; }
+    if (!typing && e.key === "/") { e.preventDefault(); (isOpen() ? ss : hs).focus({ preventScroll: true }); return; }
     if (e.key === "Escape") {
       if (isOpen()) {
         if (insp.classList.contains("show")) { insp.classList.remove("show"); sheet.classList.remove("insp-open"); }

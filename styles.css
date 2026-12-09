@@ -77,6 +77,8 @@ html, body {
   font-size: 15px;
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   -moz-osx-font-smoothing: grayscale;
   font-feature-settings: "cv11", "ss01", "ss03";
   text-rendering: optimizeLegibility;
@@ -555,11 +557,15 @@ h1 span {
 body.sheet-open .scrim { opacity: 1; pointer-events: auto; }
 
 .sheet {
+  --sheet-gap: 30px;
+  --sheet-area-width: var(--visible-width, 100%);
+  --sheet-area-height: var(--visible-height, 100dvh);
   position: fixed;
-  left: 0; right: 0; bottom: 0;
-  margin: 0 auto;
-  width: min(1360px, 100%);
-  height: calc(100dvh - 30px);
+  left: calc(var(--visible-left, 0px) + max(0px, (var(--sheet-area-width) - 1360px) / 2));
+  top: calc(var(--visible-top, 0px) + var(--sheet-gap));
+  width: min(1360px, var(--sheet-area-width));
+  height: max(0px, calc(var(--sheet-area-height) - var(--sheet-gap)));
+  container-type: inline-size;
   border-radius: 26px 26px 0 0;
   background: var(--sheet);
   box-shadow: 0 -1px 0 var(--hair), 0 -20px 80px rgba(0, 0, 0, 0.28);
@@ -589,7 +595,7 @@ body.sheet-open .scrim { opacity: 1; pointer-events: auto; }
 .sheet-head {
   flex: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 400px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 400px) auto;
   align-items: center;
   gap: 20px;
   padding: 2px 24px 16px;
@@ -1004,12 +1010,12 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 0; bo
    Responsive
    ============================================================ */
 
-@media (max-width: 1180px) {
+@container (max-width: 1180px) {
   .pill-btn span:last-child { display: none; }
   .pill-btn { width: 36px; padding: 0; justify-content: center; }
 }
 
-@media (max-width: 980px) {
+@container (max-width: 980px) {
   .sheet-body { grid-template-columns: 1fr; }
   .sheet-head { grid-template-columns: 1fr auto; }
   .sheet-head .field { grid-column: 1 / -1; grid-row: 2; }
@@ -1053,14 +1059,16 @@ input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border: 0; bo
   .search-field { height: 52px; border-radius: 16px; }
   .kbd { display: none; }
 
-  .sheet { height: calc(100dvh - 10px); border-radius: 24px 24px 0 0; width: 100%; }
+  .sheet { --sheet-gap: 10px; border-radius: 24px 24px 0 0; }
   body.sheet-open .stage { transform: translateY(6px) scale(0.93); }
 
   /* morph: the sheet waits, invisible, while the card grows into its place */
   .sheet.morph-in { transition: none; transform: none; opacity: 0; }
   .sheet.morph-in.reveal { opacity: 1; transition: opacity 0.32s var(--ease-out); }
   .sheet.morph-out { transition: none; visibility: hidden; }
+}
 
+@container (max-width: 860px) {
   .sheet-head { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 0 16px 12px; }
   .sheet-head .field { grid-column: 1 / -1; grid-row: 2; height: 44px; border-radius: 14px; }
   .sh-tools .seg, #canvasBtn, #accentBtn, #zipBtn { display: none; }
