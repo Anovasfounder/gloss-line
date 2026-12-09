@@ -36,7 +36,7 @@
   function glass(icon, theme = "light", accent = false, size = 128) {
     const t = THEMES[theme];
     const back = icon.back || [], front = icon.front || [];
-    const bc = accent ? ACCENT : t.back;
+    const bc = Array.isArray(accent) ? accent : accent ? ACCENT : t.back;
     let d = lg("gb", [[0, bc[0], 1], [0.45, bc[1], 1], [1, bc[2], 1]], 0.35, 1);
     d += lg("gf", [[0, t.front[0], 1], [0.5, t.front[1], 1], [1, t.front[2], 1]], 0.2, 1);
     d += lg("sheen", [[0, "#FFFFFF", 0.26], [0.5, "#FFFFFF", 0.04], [1, "#FFFFFF", 0]]);
@@ -74,7 +74,7 @@
   }
 
   function line(icon, theme = "light", accent = false, size = 128) {
-    const color = accent ? ACCENT[1] : THEMES[theme].line;
+    const color = Array.isArray(accent) ? accent[1] : accent ? ACCENT[1] : THEMES[theme].line;
     let b = paths(icon.line || [], { fill: "none", stroke: color, stroke_width: 9,
                                      stroke_linecap: "round", stroke_linejoin: "round" });
     for (const dot of icon.line_fill || []) b += paths([dot], { fill: color });
@@ -98,5 +98,5 @@
   }
 
   window.GlossLine = { THEMES, ACCENT, glass, line, lineJSX, spec,
-    render: (icon, o = {}) => (o.style === "line" ? line : glass)(icon, o.theme || "light", !!o.accent, o.size || 128) };
+    render: (icon, o = {}) => (o.style === "line" ? line : glass)(icon, o.theme || "light", o.accent || false, o.size || 128) };
 })();

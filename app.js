@@ -55,7 +55,7 @@
   const S = {
     style: prefs.style || "glass",
     canvas: prefs.canvas || (mqDark.matches ? "dark" : "light"),
-    accent: !!prefs.accent,
+    color: prefs.color || (prefs.accent ? "accent" : "none"),
     png: prefs.png || 1024,
     isz: prefs.isz || 56,
     grid: false,
@@ -71,7 +71,7 @@
     recents: store.get("recents", []).filter((n) => BY[n]),
     recentsAt: store.get("recentsAt", 0),
   };
-  const savePrefs = () => store.set("prefs", { style: S.style, canvas: S.canvas, accent: S.accent, png: S.png, isz: S.isz,
+  const savePrefs = () => store.set("prefs", { style: S.style, canvas: S.canvas, color: S.color, png: S.png, isz: S.isz,
     pad: S.pad, frame: S.frame, fmt: S.fmt, backdrop: S.backdrop });
 
   // Preview / export backdrops. Each one implies the icon theme that reads on it.
@@ -99,12 +99,33 @@
   /* ---------- Rendering helpers ---------- */
   const uriCache = new Map();
   function uri(icon, o = {}) {
-    const style = o.style || S.style, theme = o.theme || S.canvas, accent = o.accent ?? S.accent;
+    const style = o.style || S.style, theme = o.theme || S.canvas, accent = o.accent ?? accentArg();
     const k = `${icon.name}|${style}|${theme}|${accent}`;
     if (!uriCache.has(k)) uriCache.set(k, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(GL.render(icon, { style, theme, accent })));
     return uriCache.get(k);
   }
-  const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: S.accent, ...o });
+  /* ---------- Colour ---------- */
+  const COLOURS = [
+    { id: "none", label: "Mono" },
+    { id: "accent", label: "GlossLine blue" },
+    { id: "#ff453a", label: "Red" },
+    { id: "#ff9f0a", label: "Orange" },
+    { id: "#ffcc00", label: "Yellow" },
+    { id: "#30d158", label: "Green" },
+    { id: "#40c8e0", label: "Teal" },
+    { id: "#5e5ce6", label: "Indigo" },
+    { id: "#bf5af2", label: "Purple" },
+    { id: "#ff375f", label: "Pink" },
+  ];
+  const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const rgbToHex = (r) => "#" + r.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+  const mix = (a, b, t) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.map((v, i) => v + (y[i] - v) * t)); };
+  // Three-stop material ramp from one colour, matching the shape of the GlossLine accent
+  const tintStops = (hex) => [mix(hex, "#ffffff", 0.22), hex, mix(hex, "#000000", 0.42)];
+  const accentArg = (c = S.color) => (c === "none" ? false : c === "accent" ? true : tintStops(c));
+  const colourLabel = (c = S.color) => (COLOURS.find((x) => x.id === c) || { label: c.toUpperCase() }).label;
+
+  const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: accentArg(), ...o });
   const dataURI = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   // Export SVG with the chosen container and padding (the icon itself is never altered)
   function framed(icon, size = 128, o = {}) {
@@ -118,8 +139,9 @@
       `<svg x="${p}" y="${p}" width="${w}" height="${w}" viewBox="0 0 128 128">${body}</svg></svg>`;
   }
   const fileStem = (icon, o = {}) => {
-    const st = o.style || S.style, th = o.theme || S.canvas, ac = o.accent ?? S.accent;
-    return `${icon.name}-${st}-${th}${ac ? "-accent" : ""}${!o.raw && S.frame !== "none" ? "-" + S.frame : ""}`;
+    const st = o.style || S.style, th = o.theme || S.canvas, ac = o.accent ?? accentArg();
+    const cs = ac === true ? "-accent" : Array.isArray(ac) ? "-" + S.color.slice(1) : "";
+    return `${icon.name}-${st}-${th}${cs}${!o.raw && S.frame !== "none" ? "-" + S.frame : ""}`;
   };
   const catIconURI = (c, theme = ui()) => (c.symbol && BY[c.symbol] ? uri(BY[c.symbol], { style: "glass", theme, accent: false }) : uri(clockIcon, { style: "line", theme, accent: false }));
   const catSymURI = (c) => uri(c.symbol && BY[c.symbol] ? BY[c.symbol] : clockIcon, { style: "line", theme: "light", accent: false });
@@ -162,15 +184,15 @@
   /* ---------- Hero: bento of folders ---------- */
   // Each folder gets its own tint (Apple system hues, softened)
   const TINT = {
-    all:           { c1: "#9b96b2", c2: "#5f5a74", f1: "rgba(190,184,208,.74)", f2: "rgba(128,122,150,.88)", glow: "rgba(95,90,116,.38)" },
-    essentials:    { c1: "#8dbaff", c2: "#3d7cf5", f1: "rgba(160,200,255,.74)", f2: "rgba(78,136,250,.9)", glow: "rgba(61,124,245,.5)" },
-    communication: { c1: "#8ae6b0", c2: "#25b066", f1: "rgba(168,238,196,.74)", f2: "rgba(52,192,114,.9)", glow: "rgba(37,176,102,.42)" },
-    people:        { c1: "#c9b0ff", c2: "#8457ee", f1: "rgba(212,194,255,.74)", f2: "rgba(140,98,240,.9)", glow: "rgba(132,87,238,.42)" },
-    files:         { c1: "#ffd969", c2: "#f0ae12", f1: "rgba(255,230,140,.8)", f2: "rgba(248,190,40,.94)", glow: "rgba(240,174,18,.45)" },
-    time:          { c1: "#ffab98", c2: "#ee5238", f1: "rgba(255,188,174,.76)", f2: "rgba(244,104,82,.9)", glow: "rgba(238,82,56,.42)" },
-    finance:       { c1: "#79dfe4", c2: "#129eac", f1: "rgba(156,232,236,.74)", f2: "rgba(34,176,190,.9)", glow: "rgba(18,158,172,.42)" },
-    favorites:     { c1: "#ffa8cb", c2: "#ee3f7c", f1: "rgba(255,190,214,.76)", f2: "rgba(242,90,142,.9)", glow: "rgba(238,63,124,.42)" },
-    recents:       { c1: "#e6e6eb", c2: "#c6c6ce", f1: "rgba(252,252,253,.84)", f2: "rgba(228,228,234,.94)", glow: "rgba(0,0,0,.14)", light: true },
+    all:           { c1: "#9b96b2", c2: "#5f5a74", f1: "rgba(190,184,208,.95)", f2: "rgba(128,122,150,.98)", glow: "rgba(95,90,116,.38)" },
+    essentials:    { c1: "#8dbaff", c2: "#3d7cf5", f1: "rgba(160,200,255,.95)", f2: "rgba(78,136,250,.98)", glow: "rgba(61,124,245,.5)" },
+    communication: { c1: "#8ae6b0", c2: "#25b066", f1: "rgba(168,238,196,.95)", f2: "rgba(52,192,114,.98)", glow: "rgba(37,176,102,.42)" },
+    people:        { c1: "#c9b0ff", c2: "#8457ee", f1: "rgba(212,194,255,.95)", f2: "rgba(140,98,240,.98)", glow: "rgba(132,87,238,.42)" },
+    files:         { c1: "#ffd969", c2: "#f0ae12", f1: "rgba(255,230,140,.95)", f2: "rgba(248,190,40,.98)", glow: "rgba(240,174,18,.45)" },
+    time:          { c1: "#ffab98", c2: "#ee5238", f1: "rgba(255,188,174,.95)", f2: "rgba(244,104,82,.98)", glow: "rgba(238,82,56,.42)" },
+    finance:       { c1: "#79dfe4", c2: "#129eac", f1: "rgba(156,232,236,.95)", f2: "rgba(34,176,190,.98)", glow: "rgba(18,158,172,.42)" },
+    favorites:     { c1: "#ffa8cb", c2: "#ee3f7c", f1: "rgba(255,190,214,.95)", f2: "rgba(242,90,142,.98)", glow: "rgba(238,63,124,.42)" },
+    recents:       { c1: "#e6e6eb", c2: "#c6c6ce", f1: "rgba(252,252,253,.95)", f2: "rgba(228,228,234,.98)", glow: "rgba(0,0,0,.14)", light: true },
   };
   const tintOf = (id) => TINT[id] || TINT.all;
   const tintVars = (id) => { const t = tintOf(id); return `--c1:${t.c1};--c2:${t.c2};--f1:${t.f1};--f2:${t.f2};--glow:${t.glow};`; };
@@ -271,19 +293,33 @@
         </button>`;
     }).join("");
   }
+  function renderBentoSkeleton() {
+    $("#bento").innerHTML = CATS.map((c, k) => `
+      <div class="card skel-card${c.id === "all" ? " card--all" : ""}" style="--i:${k}" aria-hidden="true">
+        <div class="card-art"><div class="sk-folder sk"></div></div>
+        <div class="card-meta"><i class="sk sk-t"></i><i class="sk sk-s"></i></div>
+      </div>`).join("");
+  }
+
   function refreshCounts() {
     $$(".card", $("#bento")).forEach((el) => { $(".card-count", el).textContent = cardCount(CAT[el.dataset.cat]); });
     if (isOpen()) renderChips();
   }
 
   // pointer-following specular highlight on folder fronts
+  let glossRaf = 0, glossEv = null;
   $("#bento").addEventListener("pointermove", (e) => {
-    const card = e.target.closest(".card");
-    if (!card) return;
-    const front = $(".f-front", card);
-    const r = front.getBoundingClientRect();
-    front.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
-    front.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100 - 30}%`);
+    glossEv = e;
+    if (glossRaf) return;
+    glossRaf = requestAnimationFrame(() => {
+      glossRaf = 0;
+      const card = glossEv.target.closest?.(".card");
+      const front = card && $(".f-front", card);
+      if (!front) return;
+      const r = front.getBoundingClientRect();
+      front.style.setProperty("--mx", `${((glossEv.clientX - r.left) / r.width) * 100}%`);
+      front.style.setProperty("--my", `${((glossEv.clientY - r.top) / r.height) * 100 - 30}%`);
+    });
   });
   $("#bento").addEventListener("click", (e) => {
     const card = e.target.closest(".card");
@@ -525,9 +561,33 @@
     ss.placeholder = S.cat === "all" ? "Search all icons" : `Search in ${c.label}`;
     $(".field", sheet).classList.toggle("has-text", !!ss.value);
     renderChips();
-    renderGrid(animate);
-    renderInspector();
+    clearTimeout(skelT);
+    if (animate && !reduceMotion.matches) {
+      renderSkeleton(currentList().length);
+      skelT = setTimeout(() => { renderGrid(true); renderInspector(); }, 340);
+    } else {
+      renderGrid(animate);
+      renderInspector();
+    }
     syncControls();
+  }
+
+  let skelT = 0;
+  function renderSkeleton(n) {
+    const count = Math.max(4, Math.min(n || 8, 12));
+    grid.dataset.canvas = S.canvas;
+    grid.classList.remove("static");
+    grid.innerHTML = Array.from({ length: count }, (_, k) =>
+      `<div class="tile skel" style="--i:${k}" aria-hidden="true"><i class="sk sk-ic"></i><i class="sk sk-tx"></i></div>`).join("");
+    $("#empty").hidden = true;
+    insp.innerHTML = `
+      <div class="sk-pv sk"></div>
+      <div class="sk-strip sk"></div>
+      <div class="sk-line sk" style="width:46%;height:22px"></div>
+      <div class="sk-line sk" style="width:70%"></div>
+      <div class="sk-tags"><i class="sk"></i><i class="sk"></i><i class="sk"></i></div>
+      <div class="sk-block sk"></div>
+      <div class="sk-block sk" style="height:150px"></div>`;
   }
 
   function renderChips() {
@@ -623,6 +683,8 @@
     ];
   }
 
+  const isCustomColour = () => S.color.startsWith("#") && !COLOURS.some((c) => c.id === S.color);
+
   function previewBg() {
     const b = BD[S.backdrop];
     return b.css === "checker" ? "" : `background-color:${b.css};`;
@@ -650,9 +712,18 @@
         <div class="panel bz"><div class="bz-in">
           <div class="row"><span>Style</span>
             <div class="seg" data-key="style"><span class="thumb"></span><button data-v="glass">Glass</button><button data-v="line">Line</button></div></div>
-          <div class="row"><span>Accent<small>One blue, used once</small></span>
-            <button class="switch" role="switch" data-act="accent" aria-checked="${S.accent}" aria-label="Accent colour"></button></div>
         </div></div>
+      </div>
+
+      <div class="group">
+        <div class="g-label">Colour<span class="col-label">${colourLabel()}</span></div>
+        <div class="colours">${COLOURS.map((c) => `
+          <button class="cw${c.id === "none" ? " mono" : ""}${c.id === "accent" ? " acc" : ""}" data-color="${c.id}" aria-pressed="${S.color === c.id}" title="${c.label}" aria-label="${c.label}"
+            ${c.id.startsWith("#") ? `style="--cw:${c.id}"` : ""}></button>`).join("")}
+          <label class="cw custom" title="Custom colour" aria-pressed="${isCustomColour()}" style="${isCustomColour() ? `--cw:${S.color}` : ""}">
+            <input type="color" value="${S.color.startsWith("#") ? S.color : "#3d63ff"}" data-color-input aria-label="Custom colour">
+          </label>
+        </div>
       </div>
 
       <div class="group">
@@ -690,8 +761,8 @@
         <button class="btn" data-act="copy-svg"><span data-ui="copy"></span>Copy SVG</button>
         <button class="btn" data-act="copy-png"><span data-ui="image"></span>Copy PNG</button>
         <button class="btn" data-act="dl-svg"><span data-ui="download"></span>SVG</button>
-        <button class="btn primary" data-act="dl-png"><span data-ui="download"></span>${ext} · ${sizeLabel(S.png)}</button>
-        <button class="btn wide" data-act="dl-scale" title="Zip of @1x, @2x and @3x ${ext} files"><span data-ui="archive"></span>@1x · @2x · @3x set<em>${sizeLabel(Math.min(S.png, 1024))} base</em></button>
+        <button class="btn primary" data-act="dl-png"><span data-ui="download"></span><span class="dl-label">${ext} · ${sizeLabel(S.png)}</span></button>
+        <button class="btn wide" data-act="dl-scale" title="Zip of @1x, @2x and @3x ${ext} files"><span data-ui="archive"></span>@1x · @2x · @3x set<em class="scale-base">${sizeLabel(Math.min(S.png, 1024))} base</em></button>
       </div>`;
 
     insp.innerHTML = `
@@ -743,9 +814,9 @@
     const cb = $("#canvasBtn");
     cb.innerHTML = glyph(S.canvas === "dark" ? "moon" : "sun");
     cb.title = `Backdrop: ${BD[S.backdrop].label} (click to switch light / dark)`;
-    $("#accentBtn").setAttribute("aria-pressed", S.accent);
+    $("#accentBtn").setAttribute("aria-pressed", S.color !== "none");
+    $("#accentBtn").style.setProperty("--dot", S.color === "none" ? "transparent" : S.color === "accent" ? "#0a32f5" : S.color);
     syncDock();
-    $$('.switch[data-act="accent"]').forEach((s) => s.setAttribute("aria-checked", S.accent));
     const r = $("#sizeRange");
     r.value = S.isz;
     r.style.setProperty("--p", ((S.isz - r.min) / (r.max - r.min)) * 100 + "%");
@@ -766,9 +837,32 @@
     }
     if (key === "frame" && v !== "none" && !S.pad) S.pad = 12;
     savePrefs();
-    if (["png", "fmt", "frame", "tab"].includes(key)) { renderInspector(false, key !== "tab"); return; }
+    if (key === "png" || key === "fmt") { updateExportUI(); return; }
+    if (key === "frame" || key === "tab") { renderInspector(false, key !== "tab"); return; }
     refreshImages();
     renderInspector(true, true);
+  }
+
+  // Size / format change only touches labels, never rebuilds the panel
+  function updateExportUI() {
+    const ext = S.fmt.toUpperCase(), custom = !SIZE_PRESETS.includes(S.png);
+    const dl = $(".dl-label", insp); if (dl) dl.textContent = `${ext} · ${sizeLabel(S.png)}`;
+    const sb = $(".scale-base", insp); if (sb) sb.textContent = `${sizeLabel(Math.min(S.png, 1024))} base`;
+    const num = $('[data-num="png"]', insp);
+    if (num) { if (document.activeElement !== num) num.value = S.png; num.parentElement.classList.toggle("on", custom); }
+    const th = $('.seg[data-key="png"] .thumb', insp); if (th) th.style.opacity = custom ? 0 : "";
+    syncControls();
+  }
+
+  // rAF-batched preview refresh for sliders and the colour well
+  let pvRaf = 0;
+  function schedulePreview() {
+    if (pvRaf) return;
+    pvRaf = requestAnimationFrame(() => {
+      pvRaf = 0;
+      const img = $(".pv-box img", insp);
+      if (img && BY[S.sel]) { img.style.animation = "none"; img.src = dataURI(framed(BY[S.sel])); }
+    });
   }
 
   sheet.addEventListener("click", (e) => {
@@ -782,36 +876,51 @@
       S.pad = +t.value;
       t.style.setProperty("--p", (S.pad / 30) * 100 + "%");
       $(".pad-val", insp).textContent = S.pad + "%";
-      const img = $(".pv-box img", insp);
-      if (img && BY[S.sel]) { img.style.animation = "none"; img.src = dataURI(framed(BY[S.sel])); }
+      schedulePreview();
+    }
+    if (t.matches("[data-color-input]")) {
+      // live preview while dragging; the grid updates once on release
+      S.color = t.value;
+      const well = t.closest(".custom");
+      well.style.setProperty("--cw", t.value);
+      $$(".cw", insp).forEach((b) => b.setAttribute("aria-pressed", b === well));
+      $(".col-label", insp).textContent = t.value.toUpperCase();
+      schedulePreview();
     }
   });
   insp.addEventListener("change", (e) => {
     const t = e.target;
     if (t.dataset.range === "pad") savePrefs();
+    if (t.matches("[data-color-input]")) { savePrefs(); refreshImages(); renderInspector(false, true); }
     if (t.dataset.num === "png") setPref("png", t.value);
   });
   insp.addEventListener("keydown", (e) => {
     if (e.target.dataset?.num === "png" && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setPref("png", e.target.value); }
   });
   $("#canvasBtn").addEventListener("click", () => setPref("canvas", S.canvas === "dark" ? "light" : "dark"));
-  $("#accentBtn").addEventListener("click", () => setPref("accent", !S.accent));
+  $("#accentBtn").addEventListener("click", () => setPref("color", S.color === "none" ? "accent" : "none"));
   $("#closeBtn").addEventListener("click", closeSheet);
   $("#scrim").addEventListener("click", closeSheet);
   $("#zipBtn").addEventListener("click", downloadZip);
+  let szRaf = 0;
   $("#sizeRange").addEventListener("input", (e) => {
     S.isz = +e.target.value;
-    grid.style.setProperty("--isz", S.isz + "px");
-    syncControls();
-    savePrefs();
+    if (szRaf) return;
+    szRaf = requestAnimationFrame(() => {
+      szRaf = 0;
+      grid.style.setProperty("--isz", S.isz + "px");
+      const r = $("#sizeRange");
+      r.style.setProperty("--p", ((S.isz - r.min) / (r.max - r.min)) * 100 + "%");
+    });
   });
+  $("#sizeRange").addEventListener("change", savePrefs);
 
   ss.addEventListener("input", () => {
     S.q = ss.value;
     $(".field", sheet).classList.toggle("has-text", !!S.q);
     const list = currentList();
     if (!list.some((i) => i.name === S.sel)) { S.sel = list[0]?.name || null; renderInspector(); }
-    renderGrid(true);
+    renderGrid(false);
   });
   ss.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && ss.value) { e.stopPropagation(); clearSheetSearch(); }
@@ -847,6 +956,8 @@
   insp.addEventListener("click", (e) => {
     const tag = e.target.closest("[data-tag]");
     if (tag) { S.cat = "all"; ss.value = tag.dataset.tag; S.q = tag.dataset.tag; renderSheet(true); return; }
+    const cw = e.target.closest("[data-color]");
+    if (cw) { setPref("color", cw.dataset.color); return; }
     const bd = e.target.closest("[data-bd]");
     if (bd) { setPref("backdrop", bd.dataset.bd); return; }
     const cp = e.target.closest("[data-copy]");
@@ -887,7 +998,7 @@
         case "copy-uri": await copyText(dataURI(framed(icon))); toast("Data URI copied"); touch(icon); break;
         case "fav": toggleFav(icon); return;
         case "grid": S.grid = !S.grid; $(".pv", insp)?.classList.toggle("show-grid", S.grid); $('[data-act="grid"]', insp)?.setAttribute("aria-pressed", S.grid); return;
-        case "accent": setPref("accent", !S.accent); return;
+        case "accent": setPref("color", S.color === "none" ? "accent" : "none"); return;
         case "insp-close": insp.classList.remove("show"); sheet.classList.remove("insp-open"); return;
       }
       if (btn) { btn.classList.remove("done"); void btn.offsetWidth; btn.classList.add("done"); }
@@ -1162,17 +1273,43 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop.classList.contains("open")) { set(false); btn.focus(); } });
   }
 
+  /* ---------- Grain bitmap ---------- */
+  const grainCache = {};
+  function grainURL(white, alpha) {
+    const k = white + ":" + alpha;
+    if (grainCache[k]) return grainCache[k];
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const x = c.getContext("2d"), img = x.createImageData(128, 128), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = white ? 255 : 0;
+      d[i] = d[i + 1] = d[i + 2] = v;
+      d[i + 3] = Math.random() * alpha;
+    }
+    x.putImageData(img, 0, 0);
+    return (grainCache[k] = `url(${c.toDataURL("image/png")})`);
+  }
+  function applyGrain() {
+    const root = document.documentElement.style;
+    root.setProperty("--grain-lite", grainURL(true, 14));
+    root.setProperty("--grain", mqDark.matches ? grainURL(true, 11) : grainURL(false, 12));
+  }
+
   /* ---------- Boot ---------- */
   function boot() {
+    applyGrain();
     fillGlyphs();
     $("#eyebrowCount").textContent = `v${D.version} · ${plural(ICONS.length, "icon")}`;
     $("#searchCount").textContent = plural(ICONS.length, "icon");
     startHeroMotion();
     initAbout();
-    renderBento();
+    renderBentoSkeleton();
+    const reveal = () => renderBento();
+    (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(reveal, reduceMotion.matches ? 0 : 420));
     syncControls();
     fromHash();
   }
-  mqDark.addEventListener("change", () => { renderBento(); if (isOpen()) renderChips(); });
+  mqDark.addEventListener("change", () => {
+    applyGrain(); renderBento(); if (isOpen()) renderChips(); });
   boot();
 })();
