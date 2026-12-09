@@ -16,6 +16,15 @@
   const mqDark = matchMedia("(prefers-color-scheme: dark)");
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
+  document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+  document.addEventListener("wheel", (e) => {
+    if (e.ctrlKey) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener("contextmenu", (e) => {
+    const fromTouch = e.pointerType === "touch" || e.sourceCapabilities?.firesTouchEvents;
+    if (fromTouch && !e.target.closest("input, textarea")) e.preventDefault();
+  });
+
   /* ---------- UI glyphs: GlossLine Line grammar on the 128 grid ---------- */
   const UI = {
     search: ["M20 56A36 36 0 1 0 92 56A36 36 0 1 0 20 56Z", "M83 83L108 108"],
@@ -1211,6 +1220,10 @@
   document.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey;
     const typing = !!e.target.matches?.("input, textarea");
+    if (mod && !e.altKey && ["+", "=", "-", "0"].includes(e.key)) {
+      e.preventDefault();
+      return;
+    }
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
       (isOpen() ? ss : hs).focus();

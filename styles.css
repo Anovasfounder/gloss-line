@@ -88,6 +88,20 @@ input { font: inherit; color: inherit; }
 img { display: block; user-select: none; -webkit-user-drag: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Allow scrolling in either direction without letting a touch gesture zoom. */
+html, body, .stage, .spot, .chips, .grid-wrap, .inspector, .code pre {
+  touch-action: pan-x pan-y;
+}
+
+body { -webkit-touch-callout: none; }
+
+@media (pointer: coarse) {
+  body { -webkit-user-select: none; user-select: none; }
+  input, textarea { -webkit-user-select: text; user-select: text; }
+}
+
+input, textarea { -webkit-touch-callout: default; }
+
 .defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 /* UI glyphs (GlossLine Line grammar, 128 grid) */
