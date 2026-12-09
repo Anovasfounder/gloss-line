@@ -303,84 +303,98 @@
     return i < 0 ? esc(text) : esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + w.length)) + "</mark>" + esc(text.slice(i + w.length));
   };
 
+  // Keep the input and its rotating placeholder in step, whoever changes the value
+  function setQuery(v) {
+    hs.value = v;
+    $("#heroSearchWrap").classList.toggle("has-text", !!v);
+  }
+
+  const POPULAR = ["home", "chat", "wallet", "calendar"];
+  const rowHTML = (k, img, name, meta) => `
+    <button class="spot-row" data-k="${k}" role="option" tabindex="-1">
+      <span class="thumb"><img src="${img}" alt=""></span>
+      <span class="name">${name}</span>
+      <span class="meta">${meta}</span>
+      <span class="ret">↵</span>
+    </button>`;
+
+  // Empty field: popular picks + recents, so focusing search is never a dead end
+  function renderSuggestions() {
+    const pop = POPULAR.map((n) => BY[n]).filter(Boolean);
+    const rec = S.recents.map((n) => BY[n]).filter((i) => i && !POPULAR.includes(i.name)).slice(0, 3);
+    spotItems = [...pop.map((i) => ({ type: "icon", icon: i })), ...rec.map((i) => ({ type: "icon", icon: i }))];
+    spotIdx = -1;
+    let html = `<div class="spot-label">Popular</div>
+      <div class="spot-tiles">${pop.map((i, k) => `
+        <button class="spot-tile" data-k="${k}" role="option" tabindex="-1">
+          <img src="${uri(i, { style: "glass", theme: ui(), accent: false })}" alt=""><span>${i.name}</span>
+        </button>`).join("")}</div>`;
+    if (rec.length) {
+      html += `<div class="spot-label">Recent</div>` +
+        rec.map((i, k) => rowHTML(pop.length + k, uri(i, { style: "glass", theme: "light", accent: false }), esc(title(i.name)), CAT[i.category].label)).join("");
+    }
+    html += `<div class="spot-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>↵</kbd> to open</span><span><kbd>esc</kbd> to close</span></div>`;
+    return html;
+  }
+
   function renderSpot() {
     const q = hs.value;
-    if (!q.trim()) { closeSpot(); return; }
-    const res = search(ICONS, q).slice(0, 6);
-    const ql = q.trim().toLowerCase();
-    const folders = CATS.filter((c) => c.id !== "recents" && c.label.toLowerCase().includes(ql)).slice(0, 3);
-    spotItems = [
-      ...res.map((i) => ({ type: "icon", icon: i })),
-      ...folders.map((c) => ({ type: "folder", cat: c })),
-    ];
-    spotIdx = 0;
-    let html = "";
-    if (res.length) {
-      html += `<div class="spot-label">Icons</div>`;
-      html += res.map((i, k) => `
-        <button class="spot-row" data-k="${k}" role="option">
-          <span class="thumb"><img src="${uri(i, { style: "glass", theme: "light", accent: false })}" alt=""></span>
-          <span class="name">${hl(title(i.name), q)}</span>
-          <span class="meta">${CAT[i.category].label}</span>
-          <span class="ret">↵</span>
-        </button>`).join("");
+    let html;
+    if (!q.trim()) {
+      html = renderSuggestions();
+    } else {
+      const res = search(ICONS, q).slice(0, 6);
+      const ql = q.trim().toLowerCase();
+      const folders = CATS.filter((c) => c.id !== "recents" && c.label.toLowerCase().includes(ql)).slice(0, 3);
+      spotItems = [...res.map((i) => ({ type: "icon", icon: i })), ...folders.map((c) => ({ type: "folder", cat: c }))];
+      spotIdx = 0;
+      html = "";
+      if (res.length) {
+        html += `<div class="spot-label">Icons</div>` +
+          res.map((i, k) => rowHTML(k, uri(i, { style: "glass", theme: "light", accent: false }), hl(title(i.name), q), CAT[i.category].label)).join("");
+      }
+      if (folders.length) {
+        html += `<div class="spot-label">Folders</div>` +
+          folders.map((c, k) => rowHTML(res.length + k, catIconURI(c, "light"), hl(c.label, q), plural(iconsIn(c.id).length, "icon"))).join("");
+      }
+      if (!spotItems.length) html = `<div class="spot-empty">No icons match “${esc(q.trim())}”<small>Try a shorter word, like “cal” or “pay”.</small></div>`;
     }
-    if (folders.length) {
-      html += `<div class="spot-label">Folders</div>`;
-      html += folders.map((c, k) => `
-        <button class="spot-row" data-k="${res.length + k}" role="option">
-          <span class="thumb"><img src="${catIconURI(c, "light")}" alt=""></span>
-          <span class="name">${hl(c.label, q)}</span>
-          <span class="meta">${plural(iconsIn(c.id).length, "icon")}</span>
-          <span class="ret">↵</span>
-        </button>`).join("");
-    }
-    if (!spotItems.length) html = `<div class="spot-empty">No icons match “${esc(q.trim())}”</div>`;
     spot.innerHTML = html;
     spot.classList.add("open");
     hs.setAttribute("aria-expanded", "true");
     markSpot();
   }
   function markSpot() {
-    $$(".spot-row", spot).forEach((r) => r.classList.toggle("active", +r.dataset.k === spotIdx));
-    const a = $(".spot-row.active", spot);
+    $$("[data-k]", spot).forEach((r) => r.classList.toggle("active", +r.dataset.k === spotIdx));
+    const a = $("[data-k].active", spot);
     a && a.scrollIntoView({ block: "nearest" });
   }
   function closeSpot() { spot.classList.remove("open"); hs.setAttribute("aria-expanded", "false"); }
   function chooseSpot(k = spotIdx) {
     const it = spotItems[k];
     const q = hs.value;
+    if (!it && !q.trim()) return;
     closeSpot();
+    setQuery("");
+    hs.blur();
     if (!it) { openSheet("all", { q }); return; }
     if (it.type === "icon") openSheet(it.icon.category, { sel: it.icon.name });
     else openSheet(it.cat.id);
-    hs.value = "";
   }
-  hs.addEventListener("input", renderSpot);
-  hs.addEventListener("focus", () => hs.value.trim() && renderSpot());
-  hs.addEventListener("blur", () => setTimeout(closeSpot, 120));
+  hs.addEventListener("input", () => { setQuery(hs.value); renderSpot(); });
+  hs.addEventListener("focus", renderSpot);
+  hs.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== hs) closeSpot(); }, 120));
   hs.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); spotIdx = Math.min(spotIdx + 1, spotItems.length - 1); markSpot(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); spotIdx = Math.max(spotIdx - 1, 0); markSpot(); }
-    else if (e.key === "Enter") { e.preventDefault(); if (hs.value.trim()) chooseSpot(); }
-    else if (e.key === "Escape") { hs.value = ""; closeSpot(); hs.blur(); }
+    const n = spotItems.length;
+    if (e.key === "ArrowDown") { e.preventDefault(); if (n) { spotIdx = Math.min(spotIdx + 1, n - 1); markSpot(); } }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (n) { spotIdx = Math.max(spotIdx - 1, 0); markSpot(); } }
+    else if (e.key === "Enter") { e.preventDefault(); if (spotIdx >= 0 || hs.value.trim()) chooseSpot(Math.max(spotIdx, 0)); }
+    else if (e.key === "Escape") { e.preventDefault(); if (hs.value) { setQuery(""); renderSpot(); } else { closeSpot(); hs.blur(); } }
   });
   spot.addEventListener("pointerdown", (e) => e.preventDefault());
-  spot.addEventListener("click", (e) => { const r = e.target.closest(".spot-row"); r && chooseSpot(+r.dataset.k); });
-  spot.addEventListener("pointermove", (e) => { const r = e.target.closest(".spot-row"); if (r && +r.dataset.k !== spotIdx) { spotIdx = +r.dataset.k; markSpot(); } });
+  spot.addEventListener("click", (e) => { const r = e.target.closest("[data-k]"); r && chooseSpot(+r.dataset.k); });
+  spot.addEventListener("pointermove", (e) => { const r = e.target.closest("[data-k]"); if (r && +r.dataset.k !== spotIdx) { spotIdx = +r.dataset.k; markSpot(); } });
   $("#kbdHint").textContent = isMac ? "⌘K" : "Ctrl K";
-
-  function renderHints() {
-    const picks = ["home", "chat", "wallet", "calendar"].filter((n) => BY[n]);
-    $("#hints").innerHTML = `<span>Try</span>` + picks.map((n) => `<button data-q="${n}">${n}</button>`).join("");
-  }
-  $("#hints").addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    hs.value = b.dataset.q;
-    hs.focus();
-    renderSpot();
-  });
 
   /* ---------- Sheet ---------- */
   const sheet = $("#sheet"), grid = $("#grid"), insp = $("#inspector"), ss = $("#sheetSearch");
@@ -1156,7 +1170,6 @@
     startHeroMotion();
     initAbout();
     renderBento();
-    renderHints();
     syncControls();
     fromHash();
   }
