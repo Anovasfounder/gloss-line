@@ -33,6 +33,7 @@
     sun: ["M44 64A20 20 0 1 0 84 64A20 20 0 1 0 44 64Z", "M64 14V22", "M64 106V114", "M14 64H22", "M106 64H114", "M29 29L35 35", "M93 93L99 99", "M29 99L35 93", "M93 35L99 29"],
     archive: ["M24 46H104V90A18 18 0 0 1 86 108H42A18 18 0 0 1 24 90Z", "M22 22H106A6 6 0 0 1 112 28V40A6 6 0 0 1 106 46H22A6 6 0 0 1 16 40V28A6 6 0 0 1 22 22Z", "M54 68H74"],
     grid: ["M20 20H108V108H20Z", "M64 20V108", "M20 64H108"],
+    shuffle: ["M18 40H38C56 40 64 88 82 88H106", "M94 76L106 88L94 100", "M18 88H38C46 88 51 80 55 72", "M73 56C77 48 82 40 90 40H106", "M94 28L106 40L94 52"],
     clock: ["M18 64A46 46 0 1 0 110 64A46 46 0 1 0 18 64Z", "M64 38V64L82 76"],
     small: ["M40 40H88V88H40Z"],
     large: ["M20 20H108V108H20Z"],
@@ -123,6 +124,31 @@
   // Three-stop material ramp from one colour, matching the shape of the GlossLine accent
   const tintStops = (hex) => [mix(hex, "#ffffff", 0.22), hex, mix(hex, "#000000", 0.42)];
   const accentArg = (c = S.color) => (c === "none" ? false : c === "accent" ? true : tintStops(c));
+  // Shuffle: alternate between the curated hues and fresh random ones, never repeating the current colour
+  const hslToHex = (h, sat, l) => {
+    sat /= 100; l /= 100;
+    const f = (n) => { const k = (n + h / 30) % 12, a = sat * Math.min(l, 1 - l); return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+    return rgbToHex([f(0) * 255, f(8) * 255, f(4) * 255]);
+  };
+  let lastHue = -1;
+  function randomColour() {
+    const curated = COLOURS.filter((c) => c.id.startsWith("#") && c.id !== S.color).map((c) => c.id);
+    if (Math.random() < 0.4) return curated[Math.floor(Math.random() * curated.length)];
+    let h;
+    do { h = Math.floor(Math.random() * 360); } while (lastHue >= 0 && Math.abs(((h - lastHue + 540) % 360) - 180) < 40);
+    lastHue = h;
+    return hslToHex(h, 72 + Math.random() * 16, 50 + Math.random() * 8);
+  }
+  function shuffleColour(btn) {
+    let c;
+    do { c = randomColour(); } while (c === S.color);
+    setPref("color", c);
+    toast(`Colour ${colourLabel(c)}`);
+    const dot = btn && $(".accent-dot", btn);
+    dot?.animate([{ transform: "scale(.4) rotate(-120deg)" }, { transform: "scale(1.15) rotate(10deg)" }, { transform: "scale(1)" }],
+      { duration: 520, easing: "cubic-bezier(.34,1.4,.64,1)" });
+  }
+
   const colourLabel = (c = S.color) => (COLOURS.find((x) => x.id === c) || { label: c.toUpperCase() }).label;
 
   const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: accentArg(), ...o });
@@ -716,7 +742,8 @@
       </div>
 
       <div class="group">
-        <div class="g-label">Colour<span class="col-label">${colourLabel()}</span></div>
+        <div class="g-label">Colour<span class="col-right"><span class="col-label">${colourLabel()}</span>
+          <button class="shuffle-btn" data-act="shuffle" title="Shuffle colour (C)"><span data-ui="shuffle"></span>Shuffle</button></span></div>
         <div class="colours">${COLOURS.map((c) => `
           <button class="cw${c.id === "none" ? " mono" : ""}${c.id === "accent" ? " acc" : ""}" data-color="${c.id}" aria-pressed="${S.color === c.id}" title="${c.label}" aria-label="${c.label}"
             ${c.id.startsWith("#") ? `style="--cw:${c.id}"` : ""}></button>`).join("")}
@@ -796,7 +823,7 @@
       <p class="hint">${S.style === "glass"
         ? "Glass is built for 48 px and up. Below that, switch to Line. Glass SVGs use filters, so place them with &lt;img&gt;."
         : "Line works at any size and is safe to paste inline. The React export follows currentColor."}</p>
-      <div class="keys"><span><kbd>↵</kbd>Copy SVG</span><span><kbd>⇧↵</kbd>Copy PNG</span><span><kbd>F</kbd>Favorite</span><span><kbd>S</kbd>Style</span><span><kbd>G</kbd>Keylines</span></div>`;
+      <div class="keys"><span><kbd>↵</kbd>Copy SVG</span><span><kbd>⇧↵</kbd>Copy PNG</span><span><kbd>F</kbd>Favorite</span><span><kbd>S</kbd>Style</span><span><kbd>G</kbd>Keylines</span><span><kbd>C</kbd>Shuffle colour</span></div>`;
     fillGlyphs(insp);
     syncControls();
     if (keepScroll) insp.scrollTop = top;
@@ -898,7 +925,11 @@
     if (e.target.dataset?.num === "png" && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setPref("png", e.target.value); }
   });
   $("#canvasBtn").addEventListener("click", () => setPref("canvas", S.canvas === "dark" ? "light" : "dark"));
-  $("#accentBtn").addEventListener("click", () => setPref("color", S.color === "none" ? "accent" : "none"));
+  // click: shuffle a new colour · shift/alt-click: back to mono
+  $("#accentBtn").addEventListener("click", (e) => {
+    if (e.shiftKey || e.altKey) { setPref("color", "none"); toast("Colour reset to mono"); return; }
+    shuffleColour(e.currentTarget);
+  });
   $("#closeBtn").addEventListener("click", closeSheet);
   $("#scrim").addEventListener("click", closeSheet);
   $("#zipBtn").addEventListener("click", downloadZip);
@@ -973,7 +1004,7 @@
 
   /* ---------- Actions ---------- */
   async function run(act, icon, btn) {
-    if (!icon && !["grid", "accent", "insp-close"].includes(act)) return;
+    if (!icon && !["grid", "accent", "shuffle", "insp-close"].includes(act)) return;
     try {
       switch (act) {
         case "copy-svg": await copyText(framed(icon)); toast("SVG copied", icon); touch(icon); break;
@@ -998,7 +1029,8 @@
         case "copy-uri": await copyText(dataURI(framed(icon))); toast("Data URI copied"); touch(icon); break;
         case "fav": toggleFav(icon); return;
         case "grid": S.grid = !S.grid; $(".pv", insp)?.classList.toggle("show-grid", S.grid); $('[data-act="grid"]', insp)?.setAttribute("aria-pressed", S.grid); return;
-        case "accent": setPref("color", S.color === "none" ? "accent" : "none"); return;
+        case "accent": shuffleColour($("#accentBtn")); return;
+        case "shuffle": shuffleColour($("#accentBtn")); return;
         case "insp-close": insp.classList.remove("show"); sheet.classList.remove("insp-open"); return;
       }
       if (btn) { btn.classList.remove("done"); void btn.offsetWidth; btn.classList.add("done"); }
@@ -1212,6 +1244,7 @@
     else if (k === "f") run("fav", icon);
     else if (k === "s") setPref("style", S.style === "glass" ? "line" : "glass");
     else if (k === "g") run("grid", icon);
+    else if (k === "c") shuffleColour($("#accentBtn"));
     else if (k === "d") run("dl-png", icon);
   });
 
