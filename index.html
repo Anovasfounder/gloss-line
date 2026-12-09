@@ -12,20 +12,60 @@
 </head>
 <body>
   <main class="stage" id="stage">
+    <!-- About: solid glossy key, opens a credits card -->
+    <div class="about" id="about">
+      <button class="about-btn" id="aboutBtn" aria-label="About GlossLine" aria-expanded="false" aria-controls="aboutPop">
+        <svg class="g" viewBox="0 0 128 128" aria-hidden="true"><path d="M64 58V94"/><path class="f" d="M56 36A8 8 0 1 0 72 36A8 8 0 1 0 56 36Z"/></svg>
+      </button>
+      <div class="about-pop bz" id="aboutPop" role="dialog" aria-label="About GlossLine">
+        <div class="bz-in">
+          <div class="about-head">
+            <span class="eyebrow-mark about-mark"></span>
+            <div><strong>GlossLine Icons</strong><span id="aboutVer">Version 1.0</span></div>
+          </div>
+          <p class="about-credit">Developed with <span class="about-heart" data-ui="heartFill"></span> by <strong>Anubhav Singh</strong></p>
+          <div class="about-social">
+            <a class="soc" id="socLinkedin" href="#" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V16.5M8 7.6V7.5M11.5 16.5V10.5M11.5 13.2C11.5 11.6 12.6 10.4 14 10.4C15.4 10.4 16.2 11.4 16.2 13V16.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>LinkedIn</span>
+            </a>
+            <a class="soc" id="socX" href="#" target="_blank" rel="noopener noreferrer" aria-label="X">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 4.5L19.5 19.5M19.5 4.5L4.5 19.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+              <span>X</span>
+            </a>
+            <a class="soc" id="socInstagram" href="#" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17.3" cy="6.7" r="1.2" fill="currentColor"/></svg>
+              <span>Instagram</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <section class="hero">
       <div class="intro">
-        <div class="eyebrow rise" style="--d:0">
-          <span class="eyebrow-mark"></span>
-          <span>GlossLine</span>
-          <span class="eyebrow-sep"></span>
-          <span class="eyebrow-dim" id="eyebrowCount">v1.0</span>
+        <div class="eyebrow bz rise" style="--d:0">
+          <span class="bz-in">
+            <span class="eyebrow-mark"></span>
+            <span>GlossLine</span>
+            <span class="eyebrow-sep"></span>
+            <span class="eyebrow-dim" id="eyebrowCount">v1.0</span>
+          </span>
         </div>
-        <h1 class="rise" style="--d:1">Icons with depth.<span>Glass and line, drawn by hand.</span></h1>
 
-        <div class="search rise" style="--d:2" id="heroSearchWrap">
-          <label class="search-field">
-            <span class="search-glyph" data-ui="search"></span>
-            <input id="heroSearch" type="text" autocomplete="off" spellcheck="false" placeholder="Search icons" aria-label="Search icons" aria-controls="spot" aria-expanded="false" />
+        <h1 class="headline rise" style="--d:1">
+          <span class="h-main">Icons with <span class="h-chip" id="hChip" aria-hidden="true"><img alt="" /></span> depth.</span>
+          <span class="h-sub">Glass and line, drawn by hand.</span>
+        </h1>
+
+        <div class="search bz rise" style="--d:2" id="heroSearchWrap">
+          <label class="search-field bz-in">
+            <span class="search-key" data-ui="search"></span>
+            <span class="search-input">
+              <input id="heroSearch" type="text" autocomplete="off" spellcheck="false" aria-label="Search icons" aria-controls="spot" aria-expanded="false" />
+              <span class="ph" aria-hidden="true">Search <span class="ph-roll"><span class="ph-word" id="phWord">icons</span></span></span>
+            </span>
+            <span class="search-count" id="searchCount"></span>
             <kbd class="kbd" id="kbdHint">⌘K</kbd>
           </label>
           <div class="spot" id="spot" role="listbox" aria-label="Search results"></div>

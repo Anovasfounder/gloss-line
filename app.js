@@ -1,5 +1,12 @@
 /* GlossLine Icons · interface logic. No dependencies. */
 (() => {
+  /* Your links: replace the handles to point the About card at your profiles */
+  const SOCIAL = {
+    linkedin: "https://www.linkedin.com/in/your-handle",
+    x: "https://x.com/your-handle",
+    instagram: "https://www.instagram.com/your-handle",
+  };
+
   const D = window.GLOSSLINE_DATA;
   const GL = window.GlossLine;
   const ICONS = D.icons;
@@ -52,6 +59,11 @@
     png: prefs.png || 1024,
     isz: prefs.isz || 56,
     grid: false,
+    pad: prefs.pad ?? 0,
+    frame: prefs.frame || "none",
+    fmt: prefs.fmt || "png",
+    backdrop: prefs.backdrop || null,
+    tab: "customize",
     cat: "all",
     q: "",
     sel: null,
@@ -59,7 +71,21 @@
     recents: store.get("recents", []).filter((n) => BY[n]),
     recentsAt: store.get("recentsAt", 0),
   };
-  const savePrefs = () => store.set("prefs", { style: S.style, canvas: S.canvas, accent: S.accent, png: S.png, isz: S.isz });
+  const savePrefs = () => store.set("prefs", { style: S.style, canvas: S.canvas, accent: S.accent, png: S.png, isz: S.isz,
+    pad: S.pad, frame: S.frame, fmt: S.fmt, backdrop: S.backdrop });
+
+  // Preview / export backdrops. Each one implies the icon theme that reads on it.
+  const BACKDROPS = [
+    { id: "white", label: "White", css: "#ffffff", fill: "#ffffff", theme: "light" },
+    { id: "mist", label: "Mist", css: "#f2f2f5", fill: "#f2f2f5", theme: "light" },
+    { id: "sand", label: "Sand", css: "#f3eee6", fill: "#f3eee6", theme: "light" },
+    { id: "graphite", label: "Graphite", css: "#1c1c1e", fill: "#1c1c1e", theme: "dark" },
+    { id: "ink", label: "Ink", css: "#000000", fill: "#000000", theme: "dark" },
+    { id: "clear", label: "Transparent", css: "checker", fill: "#ffffff", theme: "light" },
+  ];
+  const BD = Object.fromEntries(BACKDROPS.map((b) => [b.id, b]));
+  if (!BD[S.backdrop]) S.backdrop = S.canvas === "dark" ? "graphite" : "white";
+  S.canvas = BD[S.backdrop].theme;
   const ui = () => (mqDark.matches ? "dark" : "light");
 
   const CATS = [
@@ -79,9 +105,21 @@
     return uriCache.get(k);
   }
   const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: S.accent, ...o });
+  const dataURI = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  // Export SVG with the chosen container and padding (the icon itself is never altered)
+  function framed(icon, size = 128, o = {}) {
+    if (!S.pad && S.frame === "none") return svgText(icon, { ...o, size });
+    const body = svgText(icon, { ...o, size: 128 }).replace(/^<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
+    const p = +(128 * S.pad / 100).toFixed(2), w = +(128 - 2 * p).toFixed(2);
+    const fill = BD[S.backdrop].fill;
+    const bg = S.frame === "squircle" ? `<rect width="128" height="128" rx="29" fill="${fill}"/>`
+      : S.frame === "circle" ? `<circle cx="64" cy="64" r="64" fill="${fill}"/>` : "";
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128">${bg}` +
+      `<svg x="${p}" y="${p}" width="${w}" height="${w}" viewBox="0 0 128 128">${body}</svg></svg>`;
+  }
   const fileStem = (icon, o = {}) => {
     const st = o.style || S.style, th = o.theme || S.canvas, ac = o.accent ?? S.accent;
-    return `${icon.name}-${st}-${th}${ac ? "-accent" : ""}`;
+    return `${icon.name}-${st}-${th}${ac ? "-accent" : ""}${!o.raw && S.frame !== "none" ? "-" + S.frame : ""}`;
   };
   const catIconURI = (c, theme = ui()) => (c.symbol && BY[c.symbol] ? uri(BY[c.symbol], { style: "glass", theme, accent: false }) : uri(clockIcon, { style: "line", theme, accent: false }));
   const catSymURI = (c) => uri(c.symbol && BY[c.symbol] ? BY[c.symbol] : clockIcon, { style: "line", theme: "light", accent: false });
@@ -544,89 +582,153 @@
   /* ---------- Inspector ---------- */
   const KEYLINE = `<svg class="keyline" viewBox="0 0 128 128" aria-hidden="true">
       <rect class="soft" x="0" y="0" width="128" height="128"/>
-      <path class="soft" d="M64 0V128M0 64H128"/>
+      <path class="soft" d="M64 0V128M0 64H128M0 0L128 128M128 0L0 128"/>
       <circle class="soft" cx="64" cy="64" r="50"/>
+      <circle class="soft" cx="64" cy="64" r="26"/>
       <rect class="safe" x="12" y="12" width="104" height="104" rx="2"/>
       <rect class="soft" x="14" y="14" width="100" height="100" rx="22"/>
     </svg>`;
 
-  function renderInspector(animatePreview = true) {
+  const SIZE_PRESETS = [64, 256, 512, 1024, 4096];
+  const sizeLabel = (n) => (n >= 1024 && n % 1024 === 0 ? `${n / 1024}K` : String(n));
+
+  // Syntax tint for code blocks: attributes, then tags, then strings
+  const highlight = (code) => esc(code)
+    .replace(/(\s)([\w:-]+)=/g, "$1<span class='a'>$2</span>=")
+    .replace(/(&lt;\/?)([\w.-]+)/g, "$1<span class='t'>$2</span>")
+    .replace(/(&quot;[^&]*?&quot;)/g, "<span class='s'>$1</span>");
+
+  function snippets(icon) {
+    const stem = fileStem(icon), t = title(icon.name);
+    return [
+      { id: "html", label: "HTML", code: `<img src="icons/${stem}.svg" width="48" height="48" alt="${t}">` },
+      { id: "react", label: S.style === "line" ? "React component" : "React", code: S.style === "line" ? GL.lineJSX(icon) : `<img src="/icons/${stem}.svg" width={48} height={48} alt="${t}" />` },
+      { id: "css", label: "CSS", code: `.icon-${icon.name} {\n  width: 48px;\n  height: 48px;\n  background: url("icons/${stem}.svg") center / contain no-repeat;\n}` },
+      { id: "svg", label: "SVG", code: framed(icon) },
+      { id: "json", label: "JSON spec", code: GL.spec(icon) },
+    ];
+  }
+
+  function previewBg() {
+    const b = BD[S.backdrop];
+    return b.css === "checker" ? "" : `background-color:${b.css};`;
+  }
+
+  function renderInspector(animatePreview = true, keepScroll = false) {
+    const top = insp.scrollTop;
     const icon = BY[S.sel];
     if (!icon) {
       insp.innerHTML = `<div class="empty" style="padding-top:120px"><h3>Select an icon</h3><p>Its details and exports appear here.</p></div>`;
       return;
     }
     const fav = S.favs.includes(icon.name);
-    const pngLabel = S.png >= 1024 ? `${S.png / 1024}K` : S.png;
-    const sizes = [16, 24, 32, 48, 64];
-    insp.innerHTML = `
-      <button class="icon-btn insp-close" data-act="insp-close" aria-label="Close details" data-ui="close"></button>
-      <div class="pv${S.grid ? " show-grid" : ""}" data-canvas="${S.canvas}">
-        <div class="pv-box"><img src="${uri(icon)}" alt="${title(icon.name)} icon" ${animatePreview ? "" : 'style="animation:none"'}>${KEYLINE}</div>
-        <div class="pv-tools">
-          <button data-act="grid" aria-pressed="${S.grid}" title="Show keylines (G)"><span data-ui="grid"></span>Keylines</button>
-          <button class="fav-btn" data-act="fav" aria-pressed="${fav}" title="Favorite (F)" aria-label="Favorite" data-ui="${fav ? "heartFill" : "heart"}"></button>
+    const ext = S.fmt.toUpperCase();
+    const custom = !SIZE_PRESETS.includes(S.png);
+    const tab = S.tab === "code"
+      ? `<div class="codes">${snippets(icon).map((s) => `
+          <div class="code bz"><div class="bz-in">
+            <div class="code-h"><span>${s.label}</span><button class="code-copy" data-copy="${s.id}"><span data-ui="copy"></span>Copy</button></div>
+            <pre class="${s.id === "svg" ? "wrap" : ""}"><code>${highlight(s.code)}</code></pre>
+          </div></div>`).join("")}</div>`
+      : `
+      <div class="group">
+        <div class="g-label">Appearance</div>
+        <div class="panel bz"><div class="bz-in">
+          <div class="row"><span>Style</span>
+            <div class="seg" data-key="style"><span class="thumb"></span><button data-v="glass">Glass</button><button data-v="line">Line</button></div></div>
+          <div class="row"><span>Accent<small>One blue, used once</small></span>
+            <button class="switch" role="switch" data-act="accent" aria-checked="${S.accent}" aria-label="Accent colour"></button></div>
+        </div></div>
+      </div>
+
+      <div class="group">
+        <div class="g-label">Backdrop<span>${BD[S.backdrop].label}</span></div>
+        <div class="swatches">${BACKDROPS.map((b) => `
+          <button class="sw${b.css === "checker" ? " checker" : ""}" data-bd="${b.id}" aria-pressed="${S.backdrop === b.id}" title="${b.label}" aria-label="${b.label} backdrop"
+            style="${b.css === "checker" ? "" : `--sw:${b.css}`}"></button>`).join("")}
         </div>
-        <div class="pv-file">${fileStem(icon)}.svg</div>
       </div>
 
-      <div class="sizes" title="Optical sizes">
-        ${sizes.map((s) => `<div class="${S.style === "glass" && s < 48 ? "warn" : ""}">
-          <img src="${uri(icon)}" width="${s}" height="${s}" alt=""><span>${s}</span></div>`).join("")}
+      <div class="group">
+        <div class="g-label">Frame</div>
+        <div class="panel bz"><div class="bz-in">
+          <div class="row"><span>Container</span>
+            <div class="seg" data-key="frame"><span class="thumb"></span><button data-v="none">None</button><button data-v="squircle">Squircle</button><button data-v="circle">Circle</button></div></div>
+          <div class="row"><span>Padding</span>
+            <span class="range-wrap"><input type="range" min="0" max="30" step="1" value="${S.pad}" data-range="pad" aria-label="Padding" style="--p:${(S.pad / 30) * 100}%"><output class="val pad-val">${S.pad}%</output></span></div>
+        </div></div>
       </div>
 
-      <div class="insp-head">
-        <h3>${title(icon.name)}</h3>
-        <div class="insp-meta">${CAT[icon.category].label} · 128 × 128 grid</div>
-        <div class="tags">${(icon.tags || []).map((t) => `<button data-tag="${t}">${t}</button>`).join("")}</div>
-      </div>
-
-      <div class="panel">
-        <div class="row"><span>Style</span>
-          <div class="seg" data-key="style"><span class="thumb"></span><button data-v="glass">Glass</button><button data-v="line">Line</button></div></div>
-        <div class="row"><span>Canvas</span>
-          <div class="seg" data-key="canvas"><span class="thumb"></span><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
-        <div class="row"><span>Accent</span>
-          <button class="switch" role="switch" data-act="accent" aria-checked="${S.accent}" aria-label="Accent colour"></button></div>
-        <div class="row"><span>PNG size</span>
-          <div class="seg" data-key="png" style="--n:4"><span class="thumb"></span>
-            <button data-v="256">256</button><button data-v="512">512</button><button data-v="1024">1K</button><button data-v="4096">4K</button></div></div>
+      <div class="group">
+        <div class="g-label">Export</div>
+        <div class="panel bz"><div class="bz-in">
+          <div class="row stack"><span>Size</span>
+            <div class="size-pick">
+              <div class="seg" data-key="png"><span class="thumb"${custom ? ' style="opacity:0"' : ""}></span>${SIZE_PRESETS.map((n) => `<button data-v="${n}">${sizeLabel(n)}</button>`).join("")}</div>
+              <label class="num${custom ? " on" : ""}"><input type="number" min="16" max="4096" step="1" value="${S.png}" data-num="png" aria-label="Custom size"><span>px</span></label>
+            </div></div>
+          <div class="row"><span>Format</span>
+            <div class="seg" data-key="fmt"><span class="thumb"></span><button data-v="png">PNG</button><button data-v="webp">WebP</button></div></div>
+        </div></div>
       </div>
 
       <div class="actions">
         <button class="btn" data-act="copy-svg"><span data-ui="copy"></span>Copy SVG</button>
         <button class="btn" data-act="copy-png"><span data-ui="image"></span>Copy PNG</button>
         <button class="btn" data-act="dl-svg"><span data-ui="download"></span>SVG</button>
-        <button class="btn primary" data-act="dl-png"><span data-ui="download"></span>PNG · ${pngLabel}</button>
+        <button class="btn primary" data-act="dl-png"><span data-ui="download"></span>${ext} · ${sizeLabel(S.png)}</button>
+        <button class="btn wide" data-act="dl-scale" title="Zip of @1x, @2x and @3x ${ext} files"><span data-ui="archive"></span>@1x · @2x · @3x set<em>${sizeLabel(Math.min(S.png, 1024))} base</em></button>
+      </div>`;
+
+    insp.innerHTML = `
+      <button class="icon-btn insp-close" data-act="insp-close" aria-label="Close details" data-ui="close"></button>
+      <div class="pv bz${S.grid ? " show-grid" : ""}" data-canvas="${S.canvas}">
+        <div class="bz-in pv-in${BD[S.backdrop].css === "checker" ? " checker" : ""}" style="${previewBg()}">
+          <div class="pv-box"><img src="${dataURI(framed(icon))}" alt="${title(icon.name)} icon" ${animatePreview ? "" : 'style="animation:none"'}>${KEYLINE}</div>
+          <div class="pv-tools">
+            <button data-act="grid" aria-pressed="${S.grid}" title="Show keylines (G)"><span data-ui="grid"></span>Keylines</button>
+            <button class="fav-btn" data-act="fav" aria-pressed="${fav}" title="Favorite (F)" aria-label="Favorite" data-ui="${fav ? "heartFill" : "heart"}"></button>
+          </div>
+          <div class="pv-file">${fileStem(icon)}.svg</div>
+        </div>
       </div>
 
-      <div class="dev-label">For developers</div>
-      <div class="dev">
-        <button class="btn" data-act="copy-jsx" title="${S.style === "line" ? "React component (currentColor)" : "React <img> snippet"}">JSX</button>
-        <button class="btn" data-act="copy-json" title="GlossLine JSON spec">JSON</button>
-        <button class="btn" data-act="copy-uri" title="Data URI">URI</button>
+      <div class="sizes" title="Optical sizes">
+        ${[16, 24, 32, 48, 64].map((s) => `<div class="${S.style === "glass" && s < 48 ? "warn" : ""}">
+          <img src="${uri(icon)}" width="${s}" height="${s}" alt=""><span>${s}</span></div>`).join("")}
       </div>
+
+      <div class="insp-head">
+        <h3>${title(icon.name)}</h3>
+        <div class="insp-meta">${CAT[icon.category].label}<i></i>128 × 128 grid<i></i>${S.style === "glass" ? "Glass" : "Line"}</div>
+        <div class="tags">${(icon.tags || []).map((t) => `<button data-tag="${t}">${t}</button>`).join("")}</div>
+      </div>
+
+      <div class="seg tabs" data-key="tab"><span class="thumb"></span><button data-v="customize">Customize</button><button data-v="code">Code</button></div>
+
+      ${tab}
 
       <p class="hint">${S.style === "glass"
         ? "Glass is built for 48 px and up. Below that, switch to Line. Glass SVGs use filters, so place them with &lt;img&gt;."
-        : "Line works at any size and is safe to paste inline. The JSX export follows currentColor."}</p>
+        : "Line works at any size and is safe to paste inline. The React export follows currentColor."}</p>
       <div class="keys"><span><kbd>↵</kbd>Copy SVG</span><span><kbd>⇧↵</kbd>Copy PNG</span><span><kbd>F</kbd>Favorite</span><span><kbd>S</kbd>Style</span><span><kbd>G</kbd>Keylines</span></div>`;
     fillGlyphs(insp);
     syncControls();
+    if (keepScroll) insp.scrollTop = top;
   }
 
   function syncControls() {
     $$(".seg").forEach((seg) => {
       const key = seg.dataset.key;
       const btns = $$("button", seg);
-      const idx = Math.max(0, btns.findIndex((b) => b.dataset.v === String(S[key])));
+      const idx = btns.findIndex((b) => b.dataset.v === String(S[key]));
       seg.style.setProperty("--n", btns.length);
-      seg.style.setProperty("--i", idx);
+      seg.style.setProperty("--i", Math.max(0, idx));
       btns.forEach((b, k) => { b.setAttribute("aria-checked", k === idx); b.setAttribute("role", "radio"); });
     });
     const cb = $("#canvasBtn");
     cb.innerHTML = glyph(S.canvas === "dark" ? "moon" : "sun");
-    cb.title = `Canvas: ${S.canvas} (click to switch)`;
+    cb.title = `Backdrop: ${BD[S.backdrop].label} (click to switch light / dark)`;
     $("#accentBtn").setAttribute("aria-pressed", S.accent);
     syncDock();
     $$('.switch[data-act="accent"]').forEach((s) => s.setAttribute("aria-checked", S.accent));
@@ -636,18 +738,47 @@
   }
 
   function setPref(key, v) {
-    if (key === "png") v = +v;
+    if (key === "canvas") { key = "backdrop"; v = v === "dark" ? "graphite" : "white"; }
+    if (key === "png") v = Math.max(16, Math.min(4096, Math.round(+v) || 1024));
     if (S[key] === v) return;
     S[key] = v;
+    if (key === "backdrop") {
+      const th = BD[v].theme, changed = th !== S.canvas;
+      S.canvas = th;
+      savePrefs();
+      if (changed) refreshImages();
+      renderInspector(changed, true);
+      return;
+    }
+    if (key === "frame" && v !== "none" && !S.pad) S.pad = 12;
     savePrefs();
-    if (key === "png") { renderInspector(false); return; }
+    if (["png", "fmt", "frame", "tab"].includes(key)) { renderInspector(false, key !== "tab"); return; }
     refreshImages();
-    renderInspector(true);
+    renderInspector(true, true);
   }
 
   sheet.addEventListener("click", (e) => {
     const segBtn = e.target.closest(".seg button");
     if (segBtn) { setPref(segBtn.closest(".seg").dataset.key, segBtn.dataset.v); return; }
+  });
+  // live controls inside the inspector
+  insp.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.dataset.range === "pad") {
+      S.pad = +t.value;
+      t.style.setProperty("--p", (S.pad / 30) * 100 + "%");
+      $(".pad-val", insp).textContent = S.pad + "%";
+      const img = $(".pv-box img", insp);
+      if (img && BY[S.sel]) { img.style.animation = "none"; img.src = dataURI(framed(BY[S.sel])); }
+    }
+  });
+  insp.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.dataset.range === "pad") savePrefs();
+    if (t.dataset.num === "png") setPref("png", t.value);
+  });
+  insp.addEventListener("keydown", (e) => {
+    if (e.target.dataset?.num === "png" && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); setPref("png", e.target.value); }
   });
   $("#canvasBtn").addEventListener("click", () => setPref("canvas", S.canvas === "dark" ? "light" : "dark"));
   $("#accentBtn").addEventListener("click", () => setPref("accent", !S.accent));
@@ -702,6 +833,15 @@
   insp.addEventListener("click", (e) => {
     const tag = e.target.closest("[data-tag]");
     if (tag) { S.cat = "all"; ss.value = tag.dataset.tag; S.q = tag.dataset.tag; renderSheet(true); return; }
+    const bd = e.target.closest("[data-bd]");
+    if (bd) { setPref("backdrop", bd.dataset.bd); return; }
+    const cp = e.target.closest("[data-copy]");
+    if (cp && BY[S.sel]) {
+      const sn = snippets(BY[S.sel]).find((x) => x.id === cp.dataset.copy);
+      copyText(sn.code).then(() => { toast(`${sn.label} copied`); cp.classList.remove("done"); void cp.offsetWidth; cp.classList.add("done"); },
+        () => toast("Couldn't copy", null, true));
+      return;
+    }
     const a = e.target.closest("[data-act]");
     if (a) run(a.dataset.act, BY[S.sel], a);
   });
@@ -711,13 +851,26 @@
     if (!icon && !["grid", "accent", "insp-close"].includes(act)) return;
     try {
       switch (act) {
-        case "copy-svg": await copyText(svgText(icon)); toast("SVG copied", icon); touch(icon); break;
+        case "copy-svg": await copyText(framed(icon)); toast("SVG copied", icon); touch(icon); break;
         case "copy-png": await copyPNG(icon); toast(`PNG copied · ${S.png}px`, icon); touch(icon); break;
-        case "dl-svg": download(new Blob([svgText(icon)], { type: "image/svg+xml" }), fileStem(icon) + ".svg"); toast("SVG downloaded", icon); touch(icon); break;
-        case "dl-png": download(await pngBlob(icon, S.png), `${fileStem(icon)}-${S.png}.png`); toast(`PNG downloaded · ${S.png}px`, icon); touch(icon); break;
+        case "dl-svg": download(new Blob([framed(icon)], { type: "image/svg+xml" }), fileStem(icon) + ".svg"); toast("SVG downloaded", icon); touch(icon); break;
+        case "dl-png": {
+          const type = S.fmt === "webp" ? "image/webp" : "image/png";
+          download(await pngBlob(icon, S.png, {}, type), `${fileStem(icon)}-${S.png}.${S.fmt}`);
+          toast(`${S.fmt.toUpperCase()} downloaded · ${S.png}px`, icon); touch(icon); break;
+        }
+        case "dl-scale": {
+          const base = Math.min(S.png, 1024), type = S.fmt === "webp" ? "image/webp" : "image/png", files = [];
+          for (const k of [1, 2, 3]) {
+            const b = await pngBlob(icon, base * k, {}, type);
+            files.push({ name: `${fileStem(icon)}@${k}x.${S.fmt}`, data: new Uint8Array(await b.arrayBuffer()) });
+          }
+          download(zip(files), `${fileStem(icon)}-${base}-set.zip`);
+          toast(`@1x @2x @3x set · ${base}px base`, icon); touch(icon); break;
+        }
         case "copy-jsx": await copyText(S.style === "line" ? GL.lineJSX(icon) : `<img src="/icons/${fileStem(icon)}.svg" width={48} height={48} alt="${title(icon.name)}" />`); toast(S.style === "line" ? "React component copied" : "JSX snippet copied"); touch(icon); break;
         case "copy-json": await copyText(GL.spec(icon)); toast("JSON spec copied"); break;
-        case "copy-uri": await copyText(uri(icon)); toast("Data URI copied"); touch(icon); break;
+        case "copy-uri": await copyText(dataURI(framed(icon))); toast("Data URI copied"); touch(icon); break;
         case "fav": toggleFav(icon); return;
         case "grid": S.grid = !S.grid; $(".pv", insp)?.classList.toggle("show-grid", S.grid); $('[data-act="grid"]', insp)?.setAttribute("aria-pressed", S.grid); return;
         case "accent": setPref("accent", !S.accent); return;
@@ -768,14 +921,14 @@
     if (!ok) throw new Error("copy failed");
   }
 
-  async function pngBlob(icon, size, o = {}) {
+  async function pngBlob(icon, size, o = {}, type = "image/png") {
     const img = new Image();
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText(icon, { ...o, size }));
+    img.src = dataURI(o.raw ? svgText(icon, { ...o, size }) : framed(icon, size, o));
     await img.decode();
     const c = document.createElement("canvas");
     c.width = c.height = size;
     c.getContext("2d").drawImage(img, 0, 0, size, size);
-    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("png"))), "image/png"));
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("png"))), type));
   }
 
   async function copyPNG(icon) {
@@ -839,7 +992,7 @@
           files.push({ name: `svg/${style}/${theme}/${icon.name}.svg`, data: enc.encode(GL.render(icon, { style, theme })) });
         }
         for (const style of ["glass", "line"]) {
-          const b = await pngBlob(icon, 512, { style, theme: "light", accent: false });
+          const b = await pngBlob(icon, 512, { style, theme: "light", accent: false, raw: true });
           files.push({ name: `png/${style}/${icon.name}-512.png`, data: new Uint8Array(await b.arrayBuffer()) });
         }
       }
@@ -946,11 +1099,62 @@
     if (CAT[cat]) openSheet(cat, { sel: BY[sel] ? sel : undefined });
   }
 
+  /* ---------- Hero motion: rotating placeholder + headline chip ---------- */
+  function startHeroMotion() {
+    const wrap = $("#heroSearchWrap"), word = $("#phWord"), chip = $("#hChip img");
+    const sync = () => wrap.classList.toggle("has-text", !!hs.value);
+    hs.addEventListener("input", sync);
+    sync();
+    const words = ["“wallet”", "“calendar”", "“chat”", "“home”", "“bell”", "“folder”", "icons"];
+    const chipIcons = ["home", "chat", "wallet", "heart", "calendar", "bell"].map((n) => BY[n]).filter(Boolean);
+    let wi = words.length - 1, ci = 0;
+    const setChip = () => { chip.src = uri(chipIcons[ci], { style: "glass", theme: ui(), accent: false }); };
+    setChip();
+    mqDark.addEventListener("change", setChip);
+    if (reduceMotion.matches) return;
+    setInterval(() => {
+      if (document.hidden) return;
+      if (!hs.value && document.activeElement !== hs) {
+        wi = (wi + 1) % words.length;
+        word.animate([{ transform: "none", opacity: 1, filter: "blur(0)" }, { transform: "translateY(-70%)", opacity: 0, filter: "blur(3px)" }],
+          { duration: 260, easing: "cubic-bezier(.4,0,1,1)" }).onfinish = () => {
+          word.textContent = words[wi];
+          word.animate([{ transform: "translateY(70%)", opacity: 0, filter: "blur(3px)" }, { transform: "none", opacity: 1, filter: "blur(0)" }],
+            { duration: 420, easing: EASE });
+        };
+      }
+      ci = (ci + 1) % chipIcons.length;
+      chip.animate([{ transform: "rotateY(0) scale(1)" }, { transform: "rotateY(90deg) scale(.86)" }], { duration: 220, easing: "cubic-bezier(.4,0,1,1)" })
+        .onfinish = () => {
+          setChip();
+          chip.animate([{ transform: "rotateY(-90deg) scale(.86)" }, { transform: "rotateY(0) scale(1)" }], { duration: 520, easing: "cubic-bezier(.34,1.4,.64,1)" });
+        };
+    }, 2600);
+  }
+
+  /* ---------- About card ---------- */
+  function initAbout() {
+    const btn = $("#aboutBtn"), pop = $("#aboutPop");
+    $("#socLinkedin").href = SOCIAL.linkedin;
+    $("#socX").href = SOCIAL.x;
+    $("#socInstagram").href = SOCIAL.instagram;
+    $("#aboutVer").textContent = `Version ${D.version} · ${plural(ICONS.length, "icon")}`;
+    const set = (open) => {
+      pop.classList.toggle("open", open);
+      btn.setAttribute("aria-expanded", open);
+    };
+    btn.addEventListener("click", (e) => { e.stopPropagation(); set(!pop.classList.contains("open")); });
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#about")) set(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && pop.classList.contains("open")) { set(false); btn.focus(); } });
+  }
+
   /* ---------- Boot ---------- */
   function boot() {
     fillGlyphs();
     $("#eyebrowCount").textContent = `v${D.version} · ${plural(ICONS.length, "icon")}`;
-    hs.placeholder = `Search ${ICONS.length} icons`;
+    $("#searchCount").textContent = plural(ICONS.length, "icon");
+    startHeroMotion();
+    initAbout();
     renderBento();
     renderHints();
     syncControls();
