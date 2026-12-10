@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>GlossLine contact sheet</title>
+<!--
+  Contact sheet: every requested icon in every preset, on light and dark.
+  Open tools/sheet.html?icons=home,chat,wallet   (no ?icons = the 12 newest icons)
+  Extra params: &size=96 (tile px), &presets=glass,pixel, &accent=%23ff453a, &theme=light|dark
+-->
+<style>
+  body { margin: 0; font: 600 12px/1.3 -apple-system, Inter, system-ui, sans-serif; background: #fff; }
+  .panel { padding: 20px 24px 28px; }
+  .panel.dark { background: #1c1c1e; color: #f5f5f7; }
+  .panel.light { background: #f2f2f5; color: #1c1c1e; }
+  table { border-collapse: separate; border-spacing: 10px 6px; }
+  th { font-weight: 600; opacity: .6; text-align: center; }
+  th.name { text-align: right; padding-right: 6px; }
+  td img { display: block; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script src="../icons.js"></script>
+<script src="../glossline.js"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const D = window.GLOSSLINE_DATA, GL = window.GlossLine;
+  const BY = Object.fromEntries(D.icons.map((i) => [i.name, i]));
+  const names = q.get("icons") ? q.get("icons").split(",").map((s) => s.trim()) : D.icons.slice(-12).map((i) => i.name);
+  const missing = names.filter((n) => !BY[n]);
+  const list = names.filter((n) => BY[n]).map((n) => BY[n]);
+  const size = +q.get("size") || 88;
+  const presets = q.get("presets") ? q.get("presets").split(",").map(GL.getStyle) : GL.styles;
+  const accent = q.get("accent") ? (q.get("accent") === "accent" ? true : (() => {
+    const h = q.get("accent"), m = (a, b, t) => { const x = parseInt(a.slice(1), 16), y = parseInt(b.slice(1), 16);
+      return "#" + [16, 8, 0].map((s) => Math.round(((x >> s) & 255) + ((((y >> s) & 255) - ((x >> s) & 255)) * t)).toString(16).padStart(2, "0")).join(""); };
+    return [m(h, "#ffffff", 0.22), h, m(h, "#000000", 0.42)]; })()) : false;
+  const themes = q.get("theme") ? [q.get("theme")] : ["light", "dark"];
+  const uri = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  document.getElementById("out").innerHTML = (missing.length ? `<p style="color:#d00;padding:12px 24px">Not in icons.js: ${missing.join(", ")}</p>` : "") +
+    themes.map((theme) => `<div class="panel ${theme}"><table>
+      <tr><th></th>${presets.map((p) => `<th>${p.label}</th>`).join("")}</tr>
+      ${list.map((i) => `<tr><th class="name">${i.name}</th>${presets.map((p) =>
+        `<td><img width="${size}" height="${size}" src="${uri(GL.render(i, { style: p.id, theme, accent }))}" alt=""></td>`).join("")}</tr>`).join("")}
+    </table></div>`).join("");
+  document.title = "ready";
+</script>
+</body>
+</html>

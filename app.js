@@ -85,6 +85,7 @@
     fmt: prefs.fmt || "png",
     backdrop: prefs.backdrop || null,
     tab: "customize",
+    view: "presets",   // home level: "presets" (pick a look) or "folders" (browse it)
     cat: "all",
     q: "",
     sel: null,
@@ -173,7 +174,8 @@
       { duration: 520, easing: "cubic-bezier(.34,1.4,.64,1)" });
   }
 
-  const colourLabel = (c = S.color) => (COLOURS.find((x) => x.id === c) || { label: c.toUpperCase() }).label;
+  const nativeLabel = () => GL.getStyle(S.style).native || "Mono";
+  const colourLabel = (c = S.color) => (c === "none" ? nativeLabel() : (COLOURS.find((x) => x.id === c) || { label: c.toUpperCase() }).label);
 
   const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: accentArg(), ...o });
   const dataURI = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
@@ -193,7 +195,7 @@
     const cs = ac === true ? "-accent" : Array.isArray(ac) ? "-" + S.color.slice(1) : "";
     return `${icon.name}-${st}-${th}${cs}${!o.raw && S.frame !== "none" ? "-" + S.frame : ""}`;
   };
-  const catIconURI = (c, theme = ui()) => (c.symbol && BY[c.symbol] ? uri(BY[c.symbol], { style: "glass", theme, accent: false }) : uri(clockIcon, { style: "line", theme, accent: false }));
+  const catIconURI = (c, theme = ui()) => (c.symbol && BY[c.symbol] ? uri(BY[c.symbol], { style: S.style, theme, accent: false }) : uri(clockIcon, { style: "line", theme, accent: false }));
   const catSymURI = (c) => uri(c.symbol && BY[c.symbol] ? BY[c.symbol] : clockIcon, { style: "line", theme: "light", accent: false });
   const title = (n) => n.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -273,7 +275,7 @@
 
   const paperHTML = (p, item) => {
     const st = `--l:${p.l};--r:${p.r};--y:${p.y};--hx:${p.hx};--hy:${p.hy};--hr:${p.hr};--dl:${p.dl}ms;--pw:${p.w};`;
-    if (item && item.icon) return `<div class="paper p-tile" style="${st}"><img src="${uri(item.icon, { style: "glass", theme: "light", accent: false })}" alt=""></div>`;
+    if (item && item.icon) return `<div class="paper p-tile" style="${st}"><img src="${uri(item.icon, { style: S.style, theme: "light", accent: false })}" alt=""></div>`;
     return `<div class="paper p-doc" style="${st}"><i></i></div>`;
   };
 
@@ -323,27 +325,88 @@
 
   function cardCount(c) {
     const n = iconsIn(c.id).length;
-    if (c.id === "all") return `${plural(n, "icon")} · ${styles.map((style) => style.label).join(" & ")}`;
+    if (c.id === "all") return `${plural(n, "icon")} · ${GL.getStyle(S.style).label}`;
     if (!n && c.id === "favorites") return "Nothing saved yet";
     if (!n && c.id === "recents") return "Nothing copied yet";
     return plural(n, "icon");
   }
 
+  /* ---------- Home level 1: presets ---------- */
+  // Each preset shows three icons on a stage lit for that material
+  const SHOWCASE = {
+    glass: ["chat", "home", "wallet"],
+    line: ["calendar", "heart", "bell"],
+    metal: ["lock", "settings", "key"],
+    "3d": ["gift", "trophy", "camera"],
+    glow: ["lightbulb", "sparkles", "headphones"],
+    pixel: ["heart", "star", "folder"],
+  };
+  const stageTheme = (id) => (id === "glow" ? "dark" : ui());
+
+  function presetCardHTML(st, k) {
+    const picks = (SHOWCASE[st.id] || []).map((n) => BY[n]).filter(Boolean);
+    const [l, c, r] = picks.length >= 3 ? picks : ICONS.slice(0, 3);
+    const img = (i, cls) => `<img class="pc-ic ${cls}" src="${uri(i, { style: st.id, theme: stageTheme(st.id), accent: false })}" alt="" draggable="false">`;
+    const current = st.id === S.style;
+    return `
+      <button class="card preset-card rise" data-preset="${st.id}" style="--d:${k + 3}" aria-label="Open the ${st.label} preset"${current ? ' aria-current="true"' : ""}>
+        <div class="pc-stage pc-${st.id}">
+          ${img(l, "pc-l")}${img(r, "pc-r")}${img(c, "pc-c")}
+          ${current ? '<span class="pc-badge">Last used</span>' : ""}
+        </div>
+        <div class="card-meta">
+          <span class="card-title">${st.label}</span>
+          <span class="card-count">${plural(ICONS.length, "icon")} · ${st.blurb}</span>
+        </div>
+      </button>`;
+  }
+
+  // The crumb above the folders: back to presets, plus a switcher between them
+  function renderCrumb() {
+    const crumb = $("#crumb");
+    crumb.hidden = S.view !== "folders";
+    if (crumb.hidden) return;
+    crumb.innerHTML = `
+      <button class="crumb-back" id="crumbBack" aria-label="Back to presets"><span data-ui="chevron"></span><span>Presets</span></button>
+      <div class="seg crumb-seg" data-key="style" role="radiogroup" aria-label="Preset">${styleSegment()}</div>`;
+    fillGlyphs(crumb);
+    syncControls();
+  }
+
   function renderBento() {
     const bento = $("#bento");
-    bento.innerHTML = CATS.map((c, k) => {
+    bento.classList.toggle("is-presets", S.view === "presets");
+    $("#stage").dataset.view = S.view;
+    renderCrumb();
+    if (S.view === "presets") {
+      bento.setAttribute("aria-label", "Icon presets");
+      bento.innerHTML = styles.map(presetCardHTML).join("");
+      return;
+    }
+    bento.setAttribute("aria-label", `${GL.getStyle(S.style).label} folders`);
+    bento.innerHTML = CATS.map((c, k) => cardHTML(c, k)).join("");
+  }
+  function cardHTML(c, k, rise = true) {
       const big = c.id === "all";
       return `
-        <button class="card rise${big ? " card--all" : ""}" data-cat="${c.id}" style="--d:${k + 3};${tintVars(c.id)}" aria-label="Open ${c.label}">
+        <button class="card${rise ? " rise" : ""}${big ? " card--all" : ""}" data-cat="${c.id}" style="--d:${k + 3};${tintVars(c.id)}" aria-label="Open ${c.label}">
           <div class="card-art">${folderHTML(c, big)}</div>
           <div class="card-meta">
             <span class="card-title">${c.label}</span>
             <span class="card-count">${cardCount(c)}</span>
           </div>
         </button>`;
-    }).join("");
   }
   function renderBentoSkeleton() {
+    $("#bento").classList.toggle("is-presets", S.view === "presets");
+    if (S.view === "presets") {
+      $("#bento").innerHTML = styles.map((st, k) => `
+        <div class="card skel-card preset-card" style="--i:${k}" aria-hidden="true">
+          <div class="pc-stage sk"></div>
+          <div class="card-meta"><i class="sk sk-t"></i><i class="sk sk-s"></i></div>
+        </div>`).join("");
+      return;
+    }
     $("#bento").innerHTML = CATS.map((c, k) => `
       <div class="card skel-card${c.id === "all" ? " card--all" : ""}" style="--i:${k}" aria-hidden="true">
         <div class="card-art"><div class="sk-folder sk"></div></div>
@@ -352,7 +415,7 @@
   }
 
   function refreshCounts() {
-    $$(".card", $("#bento")).forEach((el) => { $(".card-count", el).textContent = cardCount(CAT[el.dataset.cat]); });
+    $$(".card[data-cat]", $("#bento")).forEach((el) => { $(".card-count", el).textContent = cardCount(CAT[el.dataset.cat]); });
     if (isOpen()) renderChips();
   }
 
@@ -371,8 +434,45 @@
       front.style.setProperty("--my", `${((glossEv.clientY - r.top) / r.height) * 100 - 30}%`);
     });
   });
+  // Moving between the two home levels: presets <-> folders of one preset
+  function showHome(view, style) {
+    if (style && style !== S.style) { S.style = style; savePrefs(); }
+    S.view = view;
+    renderBento();
+    syncHomeHash();
+    const focus = view === "folders" ? $("#crumbBack") : $(`.preset-card[data-preset="${S.style}"]`);
+    focus?.focus({ preventScroll: true });
+    stage.scrollTo?.({ top: 0, behavior: reduceMotion.matches ? "auto" : "smooth" });
+  }
+  function syncHomeHash() {
+    if (isOpen()) return;
+    history.replaceState(null, "", S.view === "folders" ? `#${S.style}` : location.pathname + location.search);
+  }
+  // Swap the folder art to another preset in place, without replaying the entrance
+  function repaintFolders() {
+    if (S.view !== "folders") return;
+    $("#bento").innerHTML = CATS.map((c, k) => cardHTML(c, k, false)).join("");
+    $("#bento").setAttribute("aria-label", `${GL.getStyle(S.style).label} folders`);
+  }
+  $("#crumb").addEventListener("click", (e) => {
+    if (e.target.closest("#crumbBack")) { showHome("presets"); return; }
+    const b = e.target.closest(".seg button");
+    if (b && b.dataset.v !== S.style) {
+      S.style = b.dataset.v;
+      savePrefs();
+      syncControls();
+      repaintFolders();
+      syncHomeHash();
+    }
+  });
   $("#bento").addEventListener("click", (e) => {
-    const card = e.target.closest(".card");
+    const preset = e.target.closest(".preset-card[data-preset]");
+    if (preset) {
+      preset.classList.add("launch");
+      setTimeout(() => showHome("folders", preset.dataset.preset), reduceMotion.matches ? 0 : 160);
+      return;
+    }
+    const card = e.target.closest(".card[data-cat]");
     if (!card) return;
     card.classList.add("launch");
     setTimeout(() => card.classList.remove("launch"), 700);
@@ -413,11 +513,11 @@
     let html = `<div class="spot-label">Popular</div>
       <div class="spot-tiles">${pop.map((i, k) => `
         <button class="spot-tile" data-k="${k}" role="option" tabindex="-1">
-          <img src="${uri(i, { style: "glass", theme: ui(), accent: false })}" alt=""><span>${i.name}</span>
+          <img src="${uri(i, { style: S.style, theme: ui(), accent: false })}" alt=""><span>${i.name}</span>
         </button>`).join("")}</div>`;
     if (rec.length) {
       html += `<div class="spot-label">Recent</div>` +
-        rec.map((i, k) => rowHTML(pop.length + k, uri(i, { style: "glass", theme: "light", accent: false }), esc(title(i.name)), CAT[i.category].label)).join("");
+        rec.map((i, k) => rowHTML(pop.length + k, uri(i, { style: S.style, theme: "light", accent: false }), esc(title(i.name)), CAT[i.category].label)).join("");
     }
     html += `<div class="spot-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to move</span><span><kbd>↵</kbd> to open</span><span><kbd>esc</kbd> to close</span></div>`;
     return html;
@@ -437,7 +537,7 @@
       html = "";
       if (res.length) {
         html += `<div class="spot-label">Icons</div>` +
-          res.map((i, k) => rowHTML(k, uri(i, { style: "glass", theme: "light", accent: false }), hl(title(i.name), q), CAT[i.category].label)).join("");
+          res.map((i, k) => rowHTML(k, uri(i, { style: S.style, theme: "light", accent: false }), hl(title(i.name), q), CAT[i.category].label)).join("");
       }
       if (folders.length) {
         html += `<div class="spot-label">Folders</div>` +
@@ -556,7 +656,7 @@
     insp.classList.remove("show");
     sheet.classList.remove("insp-open");
     stage.inert = false;
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(null, "", S.view === "folders" ? `#${S.style}` : location.pathname + location.search);
     if (!returning) closeTimer = setTimeout(() => sheet.classList.remove("closing"), 640);
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
   }
@@ -647,14 +747,24 @@
   const styleSegment = () => `<span class="thumb"></span>${styleButtons("data-v")}`;
 
   function syncDock() {
-    $$("[data-dock-style]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.dockStyle === S.style));
+    const ds = $("[data-dock-style]");
+    if (ds) {
+      ds.innerHTML = `<img src="${uri(BY.home || ICONS[0], { style: S.style, theme: ui(), accent: false })}" alt=""><span>${GL.getStyle(S.style).label}</span>`;
+      ds.setAttribute("aria-label", `Preset: ${GL.getStyle(S.style).label}. Tap for the next one`);
+    }
     $$('[data-dock="recents"], [data-dock="favorites"]').forEach((b) => b.setAttribute("aria-pressed", b.dataset.dock === S.cat));
     const cv = $('[data-dock="canvas"]');
     if (cv) cv.innerHTML = glyph(S.canvas === "dark" ? "moon" : "sun");
   }
   $("#dock").addEventListener("click", (e) => {
     const st = e.target.closest("[data-dock-style]");
-    if (st) { setPref("style", st.dataset.dockStyle); syncDock(); return; }
+    if (st) {
+      const next = styles[(styles.findIndex(({ id }) => id === S.style) + 1) % styles.length];
+      setPref("style", next.id);
+      syncDock();
+      toast(`${next.label} preset`);
+      return;
+    }
     const b = e.target.closest("[data-dock]");
     if (!b) return;
     if (b.dataset.dock === "canvas") { setPref("canvas", S.canvas === "dark" ? "light" : "dark"); syncDock(); return; }
@@ -831,8 +941,8 @@
       <div class="group">
         <div class="g-label">Appearance</div>
         <div class="panel bz"><div class="bz-in">
-          <div class="row"><span>Style</span>
-            <div class="seg" data-key="style" aria-label="Style" role="radiogroup">${styleSegment()}</div></div>
+          <div class="row stack"><span>Preset</span>
+            <div class="seg seg-fill" data-key="style" aria-label="Preset" role="radiogroup">${styleSegment()}</div></div>
         </div></div>
       </div>
 
@@ -840,7 +950,7 @@
         <div class="g-label">Colour<span class="col-right"><span class="col-label">${colourLabel()}</span>
           <button class="shuffle-btn" data-act="shuffle" title="Shuffle colour (C)"><span data-ui="shuffle"></span>Shuffle</button></span></div>
         <div class="colours">${COLOURS.map((c) => `
-          <button class="cw${c.id === "none" ? " mono" : ""}${c.id === "accent" ? " acc" : ""}" data-color="${c.id}" aria-pressed="${S.color === c.id}" title="${c.label}" aria-label="${c.label}"
+          <button class="cw${c.id === "none" ? " mono" : ""}${c.id === "accent" ? " acc" : ""}" data-color="${c.id}" aria-pressed="${S.color === c.id}" title="${c.id === "none" ? nativeLabel() : c.label}" aria-label="${c.id === "none" ? nativeLabel() : c.label}"
             ${c.id.startsWith("#") ? `style="--cw:${c.id}"` : ""}></button>`).join("")}
           <label class="cw custom" title="Custom colour" aria-pressed="${isCustomColour()}" style="${isCustomColour() ? `--cw:${S.color}` : ""}">
             <input type="color" value="${S.color.startsWith("#") ? S.color : "#3d63ff"}" data-color-input aria-label="Custom colour">
@@ -959,6 +1069,13 @@
     savePrefs();
     if (key === "png" || key === "fmt") { updateExportUI(); return; }
     if (key === "frame" || key === "tab") { renderInspector(false, key !== "tab"); return; }
+    if (key === "style") {
+      $("#sheetIcon").src = catIconURI(CAT[S.cat]);
+      renderChips();
+      repaintFolders();
+      renderCrumb();
+      syncHash();
+    }
     refreshImages();
     renderInspector(true, true);
   }
@@ -1241,18 +1358,17 @@
       for (let k = 0; k < list.length; k++) {
         const icon = list[k];
         toast(`Packing ${k + 1} of ${list.length}…`, icon, false, true);
-        for (const { id: style } of styles) for (const theme of ["light", "dark"]) {
-          files.push({ name: `svg/${style}/${theme}/${icon.name}.svg`, data: enc.encode(GL.render(icon, { style, theme })) });
+        const style = S.style;
+        for (const theme of ["light", "dark"]) {
+          files.push({ name: `svg/${theme}/${icon.name}.svg`, data: enc.encode(GL.render(icon, { style, theme })) });
         }
-        for (const { id: style } of styles) {
-          const b = await pngBlob(icon, 512, { style, theme: "light", accent: false, raw: true });
-          files.push({ name: `png/${style}/${icon.name}-512.png`, data: new Uint8Array(await b.arrayBuffer()) });
-        }
+        const b = await pngBlob(icon, 512, { style, theme: "light", accent: false, raw: true });
+        files.push({ name: `png/${icon.name}-512.png`, data: new Uint8Array(await b.arrayBuffer()) });
       }
       const specs = list.map((i) => { const { category, tags, ...r } = i; return r; });
       files.push({ name: "icons.json", data: enc.encode(JSON.stringify(specs, null, 2)) });
-      download(zip(files), `glossline-${S.cat}${S.q ? "-" + S.q.trim().replace(/\s+/g, "-") : ""}.zip`);
-      toast(`${plural(list.length, "icon")} zipped`);
+      download(zip(files), `glossline-${S.style}-${S.cat}${S.q ? "-" + S.q.trim().replace(/\s+/g, "-") : ""}.zip`);
+      toast(`${plural(list.length, "icon")} zipped · ${GL.getStyle(S.style).label}`);
     } catch (err) {
       console.error(err);
       toast("Couldn't build the zip", null, true);
@@ -1322,7 +1438,7 @@
       if (isOpen()) {
         if (insp.classList.contains("show")) { insp.classList.remove("show"); sheet.classList.remove("insp-open"); }
         else closeSheet();
-      }
+      } else if (S.view === "folders" && !typing && !$("#aboutPop").classList.contains("open")) showHome("presets");
       return;
     }
     if (!isOpen() || typing || mod || e.altKey) return;
@@ -1353,11 +1469,17 @@
 
   /* ---------- Deep links: #folder/icon ---------- */
   function syncHash() {
-    if (isOpen() || document.body.classList.contains("sheet-open")) history.replaceState(null, "", `#${S.cat}${S.sel ? "/" + S.sel : ""}`);
+    if (isOpen() || document.body.classList.contains("sheet-open")) history.replaceState(null, "", `#${S.style}/${S.cat}${S.sel ? "/" + S.sel : ""}`);
   }
+  const isPreset = (id) => styles.some((st) => st.id === id);
   function fromHash() {
-    const [cat, sel] = decodeURIComponent(location.hash.slice(1)).split("/");
-    if (CAT[cat]) openSheet(cat, { sel: BY[sel] ? sel : undefined });
+    let parts = decodeURIComponent(location.hash.slice(1)).split("/").filter(Boolean);
+    if (isPreset(parts[0])) {
+      S.style = parts.shift();
+      S.view = "folders";
+    }
+    const [cat, sel] = parts;
+    if (CAT[cat]) { S.view = "folders"; openSheet(cat, { sel: BY[sel] ? sel : undefined }); }
   }
 
   /* ---------- Hero motion: rotating placeholder + headline chip ---------- */
@@ -1369,7 +1491,12 @@
     const words = ["“wallet”", "“calendar”", "“chat”", "“home”", "“bell”", "“folder”", "icons"];
     const chipIcons = ["home", "chat", "wallet", "heart", "calendar", "bell"].map((n) => BY[n]).filter(Boolean);
     let wi = words.length - 1, ci = 0;
-    const setChip = () => { chip.src = uri(chipIcons[ci], { style: "glass", theme: ui(), accent: false }); };
+    const setChip = () => {
+      // walk the presets every tick and step the icon each lap, so every pairing shows up
+      const st = styles[ci % styles.length].id;
+      const ic = chipIcons[(ci + Math.floor(ci / styles.length)) % chipIcons.length];
+      chip.src = uri(ic, { style: st, theme: st === "glow" ? "dark" : ui(), accent: false });
+    };
     setChip();
     mqDark.addEventListener("change", setChip);
     if (reduceMotion.matches) return;
@@ -1384,7 +1511,7 @@
             { duration: 420, easing: EASE });
         };
       }
-      ci = (ci + 1) % chipIcons.length;
+      ci = (ci + 1) % (chipIcons.length * styles.length);
       chip.animate([{ transform: "rotateY(0) scale(1)" }, { transform: "rotateY(90deg) scale(.86)" }], { duration: 220, easing: "cubic-bezier(.4,0,1,1)" })
         .onfinish = () => {
           setChip();
@@ -1435,19 +1562,19 @@
   function boot() {
     applyGrain();
     $(".sh-tools .seg[data-key=style]").innerHTML = styleSegment();
-    $(".dock-seg").innerHTML = styleButtons("data-dock-style");
+    $(".dock-seg").innerHTML = `<button class="dock-preset" data-dock-style></button>`;
     fillGlyphs();
     $("#eyebrowCount").textContent = `v${D.version} · ${plural(ICONS.length, "icon")}`;
     $("#searchCount").textContent = plural(ICONS.length, "icon");
     startHeroMotion();
     initAbout();
+    fromHash();
     renderBentoSkeleton();
     const reveal = () => renderBento();
     (document.fonts?.ready || Promise.resolve()).then(() => setTimeout(reveal, reduceMotion.matches ? 0 : 420));
     syncControls();
-    fromHash();
   }
   mqDark.addEventListener("change", () => {
-    applyGrain(); renderBento(); if (isOpen()) renderChips(); });
+    applyGrain(); renderBento(); syncDock(); if (isOpen()) renderChips(); });
   boot();
 })();
