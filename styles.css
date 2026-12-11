@@ -1970,8 +1970,8 @@ body::after { display: none; }                    /* grain now lives on surfaces
   margin: calc(clamp(22px, 4.4vh, 48px) * -0.55) 0 calc(clamp(22px, 4.4vh, 48px) * -0.45);
   animation: crumbIn 0.5s var(--ease) both;
 }
-.crumb[hidden] { display: none; }
 @keyframes crumbIn { from { opacity: 0; transform: translateY(6px); } }
+.crumb[hidden] { display: none; }
 .crumb-back {
   display: inline-flex; align-items: center; gap: 6px;
   height: 34px; padding: 0 14px 0 10px;
@@ -2014,3 +2014,56 @@ body::after { display: none; }                    /* grain now lives on surfaces
 .pc-r { transform: translate(-50%, -50%) translateX(128%) rotate(9deg); }
 .preset-card:hover .pc-l, .preset-card.launch .pc-l { transform: translate(-50%, -50%) translateX(-146%) rotate(-14deg); }
 .preset-card:hover .pc-r, .preset-card.launch .pc-r { transform: translate(-50%, -50%) translateX(146%) rotate(14deg); }
+
+/* ============================================================
+   Brands: a wide home card, a wide folder, and the brand swatch
+   ============================================================ */
+.bento.is-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.brand-card { grid-column: span 2; }
+.bento:not(.is-presets) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.card[data-cat="brands"] { grid-column: span 2; }
+
+.pc-brands { --pc-bg: radial-gradient(90% 120% at 50% 0%, #ffffff, #f4efe9 60%, #ece3d8); }
+.pc-logos {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.pc-logos img {
+  width: min(13cqw, 34cqh); aspect-ratio: 1;
+  margin: 0 1.6cqw;
+  transform: translateY(calc(var(--j) * var(--j) * 1.1cqh)) rotate(calc(var(--j) * 4deg));
+  transition: transform 0.7s var(--ease);
+  transition-delay: calc((var(--j) + 3) * 22ms);
+  filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.1));
+  user-select: none; -webkit-user-drag: none;
+}
+.brand-card:hover .pc-logos img, .brand-card.launch .pc-logos img {
+  transform: translateY(calc(var(--j) * var(--j) * 1.6cqh - 3cqh)) rotate(calc(var(--j) * 7deg)) scale(1.06);
+}
+@media (prefers-color-scheme: dark) {
+  .pc-brands { --pc-bg: radial-gradient(90% 120% at 50% 0%, #34302c, #221f1c 60%, #181614); }
+  .pc-logos img { filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45)); }
+}
+
+/* the brand-colour swatch shows the selected logo's own hue with a small mark */
+.cw.brand { background: var(--cw); position: relative; }
+.cw.brand::after {
+  content: ""; position: absolute; inset: 30%;
+  border-radius: 3px; background: rgba(255, 255, 255, 0.9);
+  -webkit-mask: linear-gradient(#000 0 0) top / 100% 30% no-repeat, linear-gradient(#000 0 0) bottom / 60% 30% no-repeat;
+          mask: linear-gradient(#000 0 0) top / 100% 30% no-repeat, linear-gradient(#000 0 0) left bottom / 60% 30% no-repeat;
+}
+
+@media (max-width: 860px), (max-height: 560px) {
+  .bento.is-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bento:not(.is-presets) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brand-card .pc-logos img { width: min(12cqw, 30cqh); margin: 0 1cqw; }
+}
+
+/* sheet header with seven presets: keep the subtitle on one line, tighten the switcher */
+.sh-title > div { min-width: 0; }
+.sh-title p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-tools .seg button { padding: 0 11px; }
+@media (max-width: 1280px) { .sh-tools .seg button { padding: 0 8px; font-size: 12px; } }
+/* home brand card: seven logos must fit the wide card */
+.pc-logos img { width: min(9.5cqw, 32cqh); margin: 0 1.3cqw; }

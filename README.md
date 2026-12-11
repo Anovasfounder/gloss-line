@@ -1,6 +1,6 @@
 # GlossLine Icons
 
-A one-screen library of 200 GlossLine icons in six presets: Glass, Line, Metal, 3D, Glow and Pixel. No build step and no dependencies.
+A one-screen library of 300 GlossLine icons (200 hand-drawn, 100 brand logos) in six presets: Glass, Line, Metal, 3D, Glow and Pixel, plus a Tools section with a mockup studio. No build step and no dependencies.
 
 The home screen shows the presets. Pick one to see its folders, then open a folder to browse every icon in that preset.
 
@@ -22,7 +22,9 @@ Then open http://localhost:4173.
 | `glossline.js` | The preset renderers. Glass is a 1:1 JS port of `glyph.py`; Metal, 3D, Glow and Pixel derive from the same spec |
 | `app.js` | Interface: folders, search, sheet, exports |
 | `styles.css` | Design tokens and components |
+| `tools.js`, `tools.css` | Tools section: the mockup studio (templates, editor, PNG/SVG export up to 4K) |
 | `tools/sheet.html` | Contact sheet: icons × presets on light and dark (`?icons=home,chat`) |
+| `tools/brands.js`, `tools/append-brands.js` | Generate brand-logo specs from Simple Icons (dev-only, see the file header) |
 | `.claude/skills/glossline-icons/` | Claude skill for adding icons, with one reference per preset |
 
 ## Add an icon
@@ -46,6 +48,16 @@ Every preset, theme, colour and export is generated from the spec, so a new icon
 | 3D | back, front, marks | Extruded clay with side walls and a ground shadow. 48 px and up |
 | Glow | line, line_fill | Neon tube with halo and hot core. Best on dark, 32 px and up |
 | Pixel | back, front, marks | Sampled onto a 20 × 20 grid with outline and shading. Export at multiples of 20 |
+
+## Brands
+
+The Brands folder holds 100 social app and tool logos. Each one is an app tile with the logo as its front pane, so it renders in every preset. Inside Brands there is a seventh preset, **Original**: the logo as the brand draws it, in black & white or its official colour (pick **Brand colour** in the colour row; in other presets it tints the tile). Logo paths come from [Simple Icons](https://simpleicons.org) (CC0); the logos are trademarks of their owners.
+
+## Tools: mockup studio
+
+The **Tools** switch at the top left opens the mockup studio (`#tools`, or `#tools/<template-id>` for one template). Pick a template, edit every field from the panel or click an element on the canvas (double-click text to type on it), then export PNG at 1×, 2× or 4K, or SVG, optionally with a transparent background. Edits autosave per template in the browser; ⌘Z / ⇧⌘Z undo and redo, ⌘E opens export.
+
+A template in `tools.js` is `{ id, name, cat, w, h, tag, fields, render(values, { transparent }) }`. Field types: `text`, `textarea`, `color`, `image`, `icon`, `select`. `render` returns SVG markup; give every element a field controls `data-f="<field id>"` so it is clickable on the canvas, and skip the background when `transparent` is set. The eight current templates are samples to be replaced by the real mockups.
 
 ## Add a preset
 

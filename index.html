@@ -10,8 +10,18 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="tools.css" />
 </head>
 <body>
+  <!-- Top-left switch between the icon library and Tools -->
+  <nav class="topnav bz" id="topnav" aria-label="Sections">
+    <span class="bz-in">
+      <span class="tn-thumb" aria-hidden="true"></span>
+      <button data-nav="icons" aria-current="true"><svg class="g" viewBox="0 0 128 128" aria-hidden="true"><path d="M24 24H56V56H24Z"/><path d="M72 24H104V56H72Z"/><path d="M24 72H56V104H24Z"/><path d="M72 72H104V104H72Z"/></svg><span>Icons</span></button>
+      <button data-nav="tools" aria-current="false"><svg class="g" viewBox="0 0 128 128" aria-hidden="true"><path d="M24 104L80 48"/><path d="M96 14V34"/><path d="M86 24H106"/><path d="M104 54V66"/><path d="M98 60H110"/></svg><span>Tools</span><i class="tn-new">New</i></button>
+    </span>
+  </nav>
+
   <main class="stage" id="stage">
     <!-- About: solid glossy key, opens a credits card -->
     <div class="about" id="about">
@@ -135,10 +145,13 @@
     </nav>
   </section>
 
+  <section class="tools" id="tools" aria-label="Tools" hidden></section>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="icons.js"></script>
   <script src="glossline.js"></script>
   <script src="app.js"></script>
+  <script src="tools.js"></script>
 </body>
 </html>

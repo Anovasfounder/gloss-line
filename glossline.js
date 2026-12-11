@@ -352,12 +352,17 @@
       }
       if (v === 3) { colour[row][col] = inkOnFront ? T.ink : "#FFFFFF"; continue; }
       const L = layer(v), C = L === 2 ? T.front : backC;
-      // a back cell touching the front becomes the seam between the two panes
-      if (L === 1 && [at(row - 1, col), at(row + 1, col), at(row, col - 1), at(row, col + 1)].some((u) => layer(u) === 2)) {
-        colour[row][col] = T.outline; continue;
+      // A back cell touching the front becomes the seam between the two panes, but only
+      // where the back is at least two cells deep: one-cell gaps inside detailed shapes
+      // (logo counters, thin slots) keep the back colour instead of filling in black.
+      if (L === 1) {
+        const seam = [[-1, 0], [1, 0], [0, -1], [0, 1]].some(([dy, dx]) =>
+          layer(at(row + dy, col + dx)) === 2 && layer(at(row - dy, col - dx)) === 1);
+        if (seam) { colour[row][col] = T.outline; continue; }
       }
-      const up = layer(at(row - 1, col)), down = layer(at(row + 1, col)), left = layer(at(row, col - 1));
-      colour[row][col] = up !== L || (left !== L && up !== L) ? C[0] : down !== L ? C[2] : C[1];
+      // Shade only regions at least two cells tall; one-cell strokes stay flat
+      const up = layer(at(row - 1, col)), down = layer(at(row + 1, col));
+      colour[row][col] = up !== L && down === L ? C[0] : down !== L && up === L ? C[2] : C[1];
     }
     let b = "";
     for (let row = 0; row < PX; row++) {
@@ -370,6 +375,20 @@
       }
     }
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128" shape-rendering="crispEdges">${b}</svg>`;
+  }
+
+  /* ---------- Original: the brand's own logo, flat ----------
+     Brand icons only (specs with a `brand` field). Mono is black on light and
+     white on dark; "brand" paints the official colour. Other icons fall back to Glass. */
+  const lum = (h) => { const [r, g, b] = hex(h).map((v) => v / 255); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  function original(icon, theme = "light", accent = false, size = 128) {
+    if (!icon.brand) return glass(icon, theme, accent, size);
+    const mono = THEMES[theme].line;
+    let fill = accent === "brand" ? icon.brand.hex : Array.isArray(accent) ? accent[1] : accent ? ACCENT[1] : mono;
+    // keep near-black logos visible on dark, and near-white ones on light
+    if (theme === "dark" && lum(fill) < 0.12) fill = mono;
+    if (theme === "light" && lum(fill) > 0.92) fill = mono;
+    return wrap("", paths([icon.brand.d], { fill }), size);
   }
 
   /* The preset registry. The home screen, sheet pickers, keyboard shortcut and
@@ -405,10 +424,16 @@
       blurb: "A 20 × 20 grid, hand-shaded",
       hint: "Pixel sits on a 20 × 20 grid. Export at multiples of 20 (40, 80, 160, 320…) so every pixel stays square. The SVG is plain rectangles, safe to paste inline.",
     },
+    {
+      // brandOnly: offered only in the Brands folder, never as a home preset
+      id: "original", label: "Original", render: original, previewMin: 0, native: "Black & white", brandOnly: true,
+      blurb: "The logo as the brand draws it",
+      hint: "Original is the brand's own logo, flat. Pick Brand colour for the official hue or Black & white for mono. Logos are trademarks of their owners; follow each brand's guidelines.",
+    },
   ];
   const styleById = new Map(styles.map((style) => [style.id, style]));
   const getStyle = (id) => styleById.get(id) || styles[0];
 
-  window.GlossLine = { THEMES, ACCENT, glass, line, metal, threeD, glow, pixel, lineJSX, spec, styles, getStyle,
+  window.GlossLine = { THEMES, ACCENT, glass, line, metal, threeD, glow, pixel, original, lineJSX, spec, styles, getStyle,
     render: (icon, o = {}) => getStyle(o.style).render(icon, o.theme || "light", o.accent || false, o.size || 128) };
 })();

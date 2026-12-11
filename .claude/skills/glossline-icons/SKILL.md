@@ -16,6 +16,8 @@ Every icon in this library is ONE JSON spec in `icons.js`. All six presets are r
 | Glow | `line`, `line_fill` | [presets/glow.md](presets/glow.md) |
 | Pixel | `back`, `front`, `marks` (falls back to `line`) | [presets/pixel.md](presets/pixel.md) |
 
+| Original (Brands only) | `brand.d`, `brand.hex` | [presets/original.md](presets/original.md) |
+
 So **adding an icon = writing one good spec**. Never add per-preset data, per-icon effects or per-icon renderer tweaks. If an icon looks wrong in one preset, fix the spec's geometry, not the renderer.
 
 ## Adding icons ("add 10 travel icons", "icon: rocket", "add more finance icons")
@@ -37,6 +39,16 @@ So **adding an icon = writing one good spec**. Never add per-preset data, per-ic
 - [ ] Dots in `marks` (fill) and `line_fill` are written as circles `M x y A r r 0 1 0 ...` (start at the left edge, centre = x + r). Glow and Pixel locate dot centres from that form.
 - [ ] `line` is the same object as the glass layers, on 17 → 111, hidden segments removed. Glow is built ONLY from `line` + `line_fill`, so a missing or sloppy line twin breaks Glow too.
 - [ ] Numbers and letters are paths, never text.
+
+## Adding brand logos ("add Slack", "add 20 more brands")
+
+Brand icons are NOT drawn by hand. They come from Simple Icons (CC0 path data, official colours) through `tools/brands.js`, which builds one spec per brand:
+
+- `back`: the app tile `rr(14, 14, 100, 100, 28)`; `front`: the logo fitted to 62 units; `line`: tile outline `rr(17, 17, 94, 94, 26)`; `line_fill`: the logo at 54 units; `brand: { title, hex, d }` with the logo at 100 units for the Original preset; `category: "brands"`.
+
+Steps: add the Simple Icons slugs to a `GROUPS` line in `tools/brands.js` (with a friendly name in `NAME` if the slug is run together), then follow the usage comment at the top of that file (install `simple-icons` + `svgpath` in a temp folder, generate, then `tools/append-brands.js`, which skips names already present). Check the contact sheet with `&presets=glass,line,glow,pixel,original`.
+
+Simple Icons has removed some brands at their owners' request (LinkedIn, Slack, Microsoft Teams, Skype, Canva, Salesforce, OpenAI, VS Code, Gemini, Amazon …). If a slug is missing, tell the user instead of drawing the logo from memory: a hand-drawn trademark will be inaccurate. Pixel is the lossiest preset for detailed logos (thin rings turn into one-pixel lines); that is expected at 20 × 20.
 
 ## Verifying: the contact sheet
 

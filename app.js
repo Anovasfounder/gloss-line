@@ -10,6 +10,9 @@
   const D = window.GLOSSLINE_DATA;
   const GL = window.GlossLine;
   const styles = GL.styles;
+  // Home presets; Original (brandOnly) is offered only inside the Brands folder
+  const PRESETS = styles.filter((st) => !st.brandOnly);
+  const pickerStyles = () => (S.cat === "brands" ? styles : PRESETS);
   const ICONS = D.icons;
   const BY = Object.fromEntries(ICONS.map((i) => [i.name, i]));
   const $ = (s, el = document) => el.querySelector(s);
@@ -122,7 +125,7 @@
   const uriCache = new Map();
   const uriCacheLimit = ICONS.length * 5;
   function uri(icon, o = {}) {
-    const style = o.style || S.style, theme = o.theme || S.canvas, accent = o.accent ?? accentArg();
+    const style = o.style || S.style, theme = o.theme || S.canvas, accent = o.accent ?? accentFor(icon, style);
     const k = `${icon.name}|${style}|${theme}|${accent}`;
     if (!uriCache.has(k)) {
       if (uriCache.size >= uriCacheLimit) uriCache.delete(uriCache.keys().next().value);
@@ -133,6 +136,7 @@
   /* ---------- Colour ---------- */
   const COLOURS = [
     { id: "none", label: "Mono" },
+    { id: "brand", label: "Brand colour" },
     { id: "accent", label: "GlossLine blue" },
     { id: "#ff453a", label: "Red" },
     { id: "#ff9f0a", label: "Orange" },
@@ -148,7 +152,14 @@
   const mix = (a, b, t) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.map((v, i) => v + (y[i] - v) * t)); };
   // Three-stop material ramp from one colour, matching the shape of the GlossLine accent
   const tintStops = (hex) => [mix(hex, "#ffffff", 0.22), hex, mix(hex, "#000000", 0.42)];
-  const accentArg = (c = S.color) => (c === "none" ? false : c === "accent" ? true : tintStops(c));
+  const accentArg = (c = S.color) => (c === "none" || c === "brand" ? false : c === "accent" ? true : tintStops(c));
+  // "Brand colour" depends on the icon: Original paints the logo's own hue, the
+  // other presets tint their back layer with it, and non-brand icons stay mono.
+  const accentFor = (icon, style = S.style, c = S.color) => {
+    if (c !== "brand") return accentArg(c);
+    if (!icon || !icon.brand) return false;
+    return style === "original" ? "brand" : tintStops(icon.brand.hex);
+  };
   // Shuffle: alternate between the curated hues and fresh random ones, never repeating the current colour
   const hslToHex = (h, sat, l) => {
     sat /= 100; l /= 100;
@@ -177,7 +188,7 @@
   const nativeLabel = () => GL.getStyle(S.style).native || "Mono";
   const colourLabel = (c = S.color) => (c === "none" ? nativeLabel() : (COLOURS.find((x) => x.id === c) || { label: c.toUpperCase() }).label);
 
-  const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: accentArg(), ...o });
+  const svgText = (icon, o = {}) => GL.render(icon, { style: S.style, theme: S.canvas, accent: accentFor(icon, o.style || S.style), ...o });
   const dataURI = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   // Export SVG with the chosen container and padding (the icon itself is never altered)
   function framed(icon, size = 128, o = {}) {
@@ -191,8 +202,8 @@
       `<svg x="${p}" y="${p}" width="${w}" height="${w}" viewBox="0 0 128 128">${body}</svg></svg>`;
   }
   const fileStem = (icon, o = {}) => {
-    const st = o.style || S.style, th = o.theme || S.canvas, ac = o.accent ?? accentArg();
-    const cs = ac === true ? "-accent" : Array.isArray(ac) ? "-" + S.color.slice(1) : "";
+    const st = o.style || S.style, th = o.theme || S.canvas, ac = o.accent ?? accentFor(icon, st);
+    const cs = ac === true ? "-accent" : ac === "brand" || (Array.isArray(ac) && S.color === "brand") ? "-brand" : Array.isArray(ac) ? "-" + S.color.slice(1) : "";
     return `${icon.name}-${st}-${th}${cs}${!o.raw && S.frame !== "none" ? "-" + S.frame : ""}`;
   };
   const catIconURI = (c, theme = ui()) => (c.symbol && BY[c.symbol] ? uri(BY[c.symbol], { style: S.style, theme, accent: false }) : uri(clockIcon, { style: "line", theme, accent: false }));
@@ -243,12 +254,13 @@
     files:         { c1: "#ffd969", c2: "#f0ae12", f1: "rgba(255,230,140,.95)", f2: "rgba(248,190,40,.98)", glow: "rgba(240,174,18,.45)" },
     time:          { c1: "#ffab98", c2: "#ee5238", f1: "rgba(255,188,174,.95)", f2: "rgba(244,104,82,.98)", glow: "rgba(238,82,56,.42)" },
     finance:       { c1: "#79dfe4", c2: "#129eac", f1: "rgba(156,232,236,.95)", f2: "rgba(34,176,190,.98)", glow: "rgba(18,158,172,.42)" },
+    brands:        { c1: "#ffc98f", c2: "#ff8a1f", f1: "rgba(255,214,168,.95)", f2: "rgba(255,150,52,.98)", glow: "rgba(255,138,31,.45)" },
     favorites:     { c1: "#ffa8cb", c2: "#ee3f7c", f1: "rgba(255,190,214,.95)", f2: "rgba(242,90,142,.98)", glow: "rgba(238,63,124,.42)" },
     recents:       { c1: "#e6e6eb", c2: "#c6c6ce", f1: "rgba(252,252,253,.95)", f2: "rgba(228,228,234,.98)", glow: "rgba(0,0,0,.14)", light: true },
   };
   const tintOf = (id) => TINT[id] || TINT.all;
   const tintVars = (id) => { const t = tintOf(id); return `--c1:${t.c1};--c2:${t.c2};--f1:${t.f1};--f2:${t.f2};--glow:${t.glow};`; };
-  const PILL = { essentials: "Core", communication: "Alerts", people: "Profiles", files: "Docs", time: "Dates", finance: "Pay", favorites: "Saved" };
+  const PILL = { essentials: "Core", communication: "Alerts", people: "Profiles", files: "Docs", time: "Dates", finance: "Pay", brands: "Logos", favorites: "Saved" };
 
   function ago(ts) {
     if (!ts) return "Empty";
@@ -326,6 +338,7 @@
   function cardCount(c) {
     const n = iconsIn(c.id).length;
     if (c.id === "all") return `${plural(n, "icon")} · ${GL.getStyle(S.style).label}`;
+    if (c.id === "brands") return plural(n, "logo");
     if (!n && c.id === "favorites") return "Nothing saved yet";
     if (!n && c.id === "recents") return "Nothing copied yet";
     return plural(n, "icon");
@@ -342,6 +355,23 @@
     pixel: ["heart", "star", "folder"],
   };
   const stageTheme = (id) => (id === "glow" ? "dark" : ui());
+  const BRAND_SHOWCASE = ["instagram", "whatsapp", "spotify", "youtube", "discord", "figma", "github"];
+
+  function brandCardHTML(k) {
+    const n = iconsIn("brands").length;
+    const logos = BRAND_SHOWCASE.map((nm) => BY[nm]).filter(Boolean);
+    return `
+      <button class="card preset-card brand-card rise" data-brands style="--d:${k + 3}" aria-label="Open brand logos">
+        <div class="pc-stage pc-brands">
+          <div class="pc-logos">${logos.map((i, j) => `<img style="--j:${j - (logos.length - 1) / 2}" src="${uri(i, { style: "original", theme: ui(), accent: "brand" })}" alt="" draggable="false">`).join("")}</div>
+          <span class="pc-badge">New</span>
+        </div>
+        <div class="card-meta">
+          <span class="card-title">Brands</span>
+          <span class="card-count">${plural(n, "logo")} · In every preset, plus the original in colour or black &amp; white</span>
+        </div>
+      </button>`;
+  }
 
   function presetCardHTML(st, k) {
     const picks = (SHOWCASE[st.id] || []).map((n) => BY[n]).filter(Boolean);
@@ -368,7 +398,7 @@
     if (crumb.hidden) return;
     crumb.innerHTML = `
       <button class="crumb-back" id="crumbBack" aria-label="Back to presets"><span data-ui="chevron"></span><span>Presets</span></button>
-      <div class="seg crumb-seg" data-key="style" role="radiogroup" aria-label="Preset">${styleSegment()}</div>`;
+      <div class="seg crumb-seg" data-key="style" role="radiogroup" aria-label="Preset">${styleSegment(PRESETS)}</div>`;
     fillGlyphs(crumb);
     syncControls();
   }
@@ -380,7 +410,7 @@
     renderCrumb();
     if (S.view === "presets") {
       bento.setAttribute("aria-label", "Icon presets");
-      bento.innerHTML = styles.map(presetCardHTML).join("");
+      bento.innerHTML = PRESETS.map(presetCardHTML).join("") + (iconsIn("brands").length ? brandCardHTML(PRESETS.length) : "");
       return;
     }
     bento.setAttribute("aria-label", `${GL.getStyle(S.style).label} folders`);
@@ -400,7 +430,7 @@
   function renderBentoSkeleton() {
     $("#bento").classList.toggle("is-presets", S.view === "presets");
     if (S.view === "presets") {
-      $("#bento").innerHTML = styles.map((st, k) => `
+      $("#bento").innerHTML = [...PRESETS, { id: "brands" }].map((st, k) => `
         <div class="card skel-card preset-card" style="--i:${k}" aria-hidden="true">
           <div class="pc-stage sk"></div>
           <div class="card-meta"><i class="sk sk-t"></i><i class="sk sk-s"></i></div>
@@ -437,6 +467,8 @@
   // Moving between the two home levels: presets <-> folders of one preset
   function showHome(view, style) {
     if (style && style !== S.style) { S.style = style; savePrefs(); }
+    if (GL.getStyle(S.style).brandOnly) { S.style = lastPreset; savePrefs(); }
+    lastPreset = S.style;
     S.view = view;
     renderBento();
     syncHomeHash();
@@ -458,7 +490,7 @@
     if (e.target.closest("#crumbBack")) { showHome("presets"); return; }
     const b = e.target.closest(".seg button");
     if (b && b.dataset.v !== S.style) {
-      S.style = b.dataset.v;
+      S.style = lastPreset = b.dataset.v;
       savePrefs();
       syncControls();
       repaintFolders();
@@ -466,6 +498,15 @@
     }
   });
   $("#bento").addEventListener("click", (e) => {
+    const brands = e.target.closest(".brand-card");
+    if (brands) {
+      // straight into the logos, as the brands draw them, in their own colours
+      S.style = "original";
+      S.color = "brand";
+      savePrefs();
+      openSheet("brands", { from: brands });
+      return;
+    }
     const preset = e.target.closest(".preset-card[data-preset]");
     if (preset) {
       preset.classList.add("launch");
@@ -742,9 +783,15 @@
   }
 
   /* ---------- Mobile dock ---------- */
-  const styleButtons = (attribute) => styles.map(({ id, label }) =>
+  const styleButtons = (attribute, list = pickerStyles()) => list.map(({ id, label }) =>
     `<button ${attribute}="${id}">${label}</button>`).join("");
-  const styleSegment = () => `<span class="thumb"></span>${styleButtons("data-v")}`;
+  const styleSegment = (list) => `<span class="thumb"></span>${styleButtons("data-v", list)}`;
+  // Leaving the Brands folder while on Original returns to the last real preset
+  let lastPreset = GL.getStyle(S.style).brandOnly ? "glass" : S.style;
+  function fixStyle() {
+    if (!GL.getStyle(S.style).brandOnly) { lastPreset = S.style; return; }
+    if (S.cat !== "brands") { S.style = lastPreset; savePrefs(); }
+  }
 
   function syncDock() {
     const ds = $("[data-dock-style]");
@@ -759,7 +806,8 @@
   $("#dock").addEventListener("click", (e) => {
     const st = e.target.closest("[data-dock-style]");
     if (st) {
-      const next = styles[(styles.findIndex(({ id }) => id === S.style) + 1) % styles.length];
+      const list = pickerStyles();
+      const next = list[(list.findIndex(({ id }) => id === S.style) + 1) % list.length];
       setPref("style", next.id);
       syncDock();
       toast(`${next.label} preset`);
@@ -777,6 +825,8 @@
 
 
   function renderSheet(animate) {
+    fixStyle();
+    $(".sh-tools .seg[data-key=style]").innerHTML = styleSegment();
     const c = CAT[S.cat];
     $("#sheetTitle").textContent = c.label;
     $("#sheetIcon").src = catIconURI(c);
@@ -834,7 +884,7 @@
   function renderGrid(animate = true) {
     const list = currentList();
     const c = CAT[S.cat];
-    $("#sheetSub").textContent = `${plural(iconsIn(S.cat).length, "icon")} · ${c.blurb}`;
+    $("#sheetSub").textContent = `${plural(iconsIn(S.cat).length, S.cat === "brands" ? "logo" : "icon")} · ${c.blurb}`;
     $("#gridCount").textContent = S.q ? `${plural(list.length, "result")} for “${S.q.trim()}”` : `Showing ${plural(list.length, "icon")}`;
     grid.dataset.canvas = S.canvas;
     grid.style.setProperty("--isz", S.isz + "px");
@@ -949,9 +999,9 @@
       <div class="group">
         <div class="g-label">Colour<span class="col-right"><span class="col-label">${colourLabel()}</span>
           <button class="shuffle-btn" data-act="shuffle" title="Shuffle colour (C)"><span data-ui="shuffle"></span>Shuffle</button></span></div>
-        <div class="colours">${COLOURS.map((c) => `
-          <button class="cw${c.id === "none" ? " mono" : ""}${c.id === "accent" ? " acc" : ""}" data-color="${c.id}" aria-pressed="${S.color === c.id}" title="${c.id === "none" ? nativeLabel() : c.label}" aria-label="${c.id === "none" ? nativeLabel() : c.label}"
-            ${c.id.startsWith("#") ? `style="--cw:${c.id}"` : ""}></button>`).join("")}
+        <div class="colours">${COLOURS.filter((c) => c.id !== "brand" || icon.brand).map((c) => `
+          <button class="cw${c.id === "none" ? " mono" : ""}${c.id === "accent" ? " acc" : ""}${c.id === "brand" ? " brand" : ""}" data-color="${c.id}" aria-pressed="${S.color === c.id}" title="${c.id === "none" ? nativeLabel() : c.label}" aria-label="${c.id === "none" ? nativeLabel() : c.label}"
+            ${c.id.startsWith("#") ? `style="--cw:${c.id}"` : c.id === "brand" ? `style="--cw:${icon.brand.hex}"` : ""}></button>`).join("")}
           <label class="cw custom" title="Custom colour" aria-pressed="${isCustomColour()}" style="${isCustomColour() ? `--cw:${S.color}` : ""}">
             <input type="color" value="${S.color.startsWith("#") ? S.color : "#3d63ff"}" data-color-input aria-label="Custom colour">
           </label>
@@ -1045,7 +1095,8 @@
     cb.innerHTML = glyph(S.canvas === "dark" ? "moon" : "sun");
     cb.title = `Backdrop: ${BD[S.backdrop].label} (click to switch light / dark)`;
     $("#accentBtn").setAttribute("aria-pressed", S.color !== "none");
-    $("#accentBtn").style.setProperty("--dot", S.color === "none" ? "transparent" : S.color === "accent" ? "#0a32f5" : S.color);
+    $("#accentBtn").style.setProperty("--dot", S.color === "none" ? "transparent" : S.color === "accent" ? "#0a32f5"
+      : S.color === "brand" ? (BY[S.sel]?.brand?.hex || "transparent") : S.color);
     syncDock();
     const r = $("#sizeRange");
     r.value = S.isz;
@@ -1070,6 +1121,7 @@
     if (key === "png" || key === "fmt") { updateExportUI(); return; }
     if (key === "frame" || key === "tab") { renderInspector(false, key !== "tab"); return; }
     if (key === "style") {
+      if (!GL.getStyle(v).brandOnly) lastPreset = v;
       $("#sheetIcon").src = catIconURI(CAT[S.cat]);
       renderChips();
       repaintFolders();
@@ -1459,8 +1511,9 @@
     if (e.key === "Enter") { e.preventDefault(); run(e.shiftKey ? "copy-png" : "copy-svg", icon); }
     else if (k === "f") run("fav", icon);
     else if (k === "s") {
-      const index = styles.findIndex(({ id }) => id === S.style);
-      setPref("style", styles[(index + 1) % styles.length].id);
+      const list = pickerStyles();
+      const index = list.findIndex(({ id }) => id === S.style);
+      setPref("style", list[(index + 1) % list.length].id);
     }
     else if (k === "g") run("grid", icon);
     else if (k === "c") shuffleColour($("#accentBtn"));
@@ -1493,8 +1546,8 @@
     let wi = words.length - 1, ci = 0;
     const setChip = () => {
       // walk the presets every tick and step the icon each lap, so every pairing shows up
-      const st = styles[ci % styles.length].id;
-      const ic = chipIcons[(ci + Math.floor(ci / styles.length)) % chipIcons.length];
+      const st = PRESETS[ci % PRESETS.length].id;
+      const ic = chipIcons[(ci + Math.floor(ci / PRESETS.length)) % chipIcons.length];
       chip.src = uri(ic, { style: st, theme: st === "glow" ? "dark" : ui(), accent: false });
     };
     setChip();
@@ -1511,7 +1564,7 @@
             { duration: 420, easing: EASE });
         };
       }
-      ci = (ci + 1) % (chipIcons.length * styles.length);
+      ci = (ci + 1) % (chipIcons.length * PRESETS.length);
       chip.animate([{ transform: "rotateY(0) scale(1)" }, { transform: "rotateY(90deg) scale(.86)" }], { duration: 220, easing: "cubic-bezier(.4,0,1,1)" })
         .onfinish = () => {
           setChip();
