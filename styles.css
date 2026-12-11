@@ -2067,3 +2067,6 @@ body::after { display: none; }                    /* grain now lives on surfaces
 @media (max-width: 1280px) { .sh-tools .seg button { padding: 0 8px; font-size: 12px; } }
 /* home brand card: seven logos must fit the wide card */
 .pc-logos img { width: min(9.5cqw, 32cqh); margin: 0 1.3cqw; }
+
+/* the hidden attribute always wins, even over layers that set their own display (lightboxes, the editor) */
+[hidden] { display: none !important; }
