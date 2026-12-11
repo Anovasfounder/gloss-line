@@ -1,351 +1,287 @@
 /* GlossLine Tools · Mockup studio. No dependencies.
-   A template is { id, name, cat, w, h, fields: [...], render(v, opt) -> SVG body }.
-   Every element a field controls carries data-f="<field id>", so clicking it on the
-   canvas selects that field. The editor, history, autosave and export are generic:
-   add a template by appending to TEMPLATES (the real mockups replace the samples). */
+   A template is { id, name, w, h, tools, fields, render(v, { transparent }) }.
+   Each field names the dock tool that edits it (text, background, colours, elements, media).
+   Every element a field controls carries data-f="<field id>": tapping it on the canvas opens
+   that field's tool. The editor, history, autosave and export are generic. */
 (() => {
-  const GL = window.GlossLine, D = window.GLOSSLINE_DATA;
-  const BY = Object.fromEntries(D.icons.map((i) => [i.name, i]));
+  const D = window.GLOSSLINE_DATA;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  const EASE = "cubic-bezier(.32,.72,0,1)";
-  const SPRING = "cubic-bezier(.34,1.4,.64,1)";
+  const EASE = "cubic-bezier(.32,.72,0,1)", SPRING = "cubic-bezier(.34,1.4,.64,1)";
 
-  /* ---------- UI glyphs (GlossLine line grammar on the 128 grid) ---------- */
+  /* ---------- Glyphs (GlossLine line grammar on the 128 grid) ---------- */
   const G = {
-    back: ["M78 28L42 64L78 100"],
+    close: ["M36 36L92 92", "M92 36L36 92"],
     undo: ["M40 52H82A26 26 0 0 1 82 104H52", "M58 30L36 52L58 74"],
     redo: ["M88 52H46A26 26 0 0 0 46 104H76", "M70 30L92 52L70 74"],
     download: ["M64 18V80", "M38 56L64 82L90 56", "M24 108H104"],
-    image: ["M40 22H88A20 20 0 0 1 108 42V86A20 20 0 0 1 88 106H40A20 20 0 0 1 20 86V42A20 20 0 0 1 40 22Z", "M22 94L48 70C52 66 56 66 60 70L76 86", "M70 80L80 72C84 68 88 68 92 72L106 86"],
-    close: ["M36 36L92 92", "M92 36L36 92"],
+    text: ["M28 30H100", "M64 30V102", "M46 102H82"],
+    bg: ["M40 22H88A20 20 0 0 1 108 42V86A20 20 0 0 1 88 106H40A20 20 0 0 1 20 86V42A20 20 0 0 1 40 22Z", "M22 94L48 70C52 66 56 66 60 70L76 86", "M70 80L80 72C84 68 88 68 92 72L106 86"],
+    colours: ["M64 18A46 46 0 1 0 64 110C72 110 76 104 72 96C68 88 74 82 82 82H94A16 16 0 0 0 110 66C110 40 90 18 64 18Z", "M40 58V58", "M56 38V38", "M80 38V38"],
+    elements: ["M24 24H56V56H24Z", "M88 22L106 54H70Z", "M72 88A16 16 0 1 0 104 88A16 16 0 1 0 72 88Z", "M24 72L56 104", "M56 72L24 104"],
+    media: ["M40 22H88A20 20 0 0 1 108 42V86A20 20 0 0 1 88 106H40A20 20 0 0 1 20 86V42A20 20 0 0 1 40 22Z", "M64 46V82", "M46 64H82"],
+    upload: ["M64 80V20", "M40 42L64 18L88 42", "M24 86V96A12 12 0 0 0 36 108H92A12 12 0 0 0 104 96V86"],
+    trash: ["M24 34H104", "M50 34V24H78V34", "M34 34L40 104H88L94 34"],
     check: ["M28 66L52 90L100 38"],
     reset: ["M24 64A40 40 0 1 0 40 32", "M40 12V32H20"],
-    fit: ["M20 44V28A8 8 0 0 1 28 20H44", "M84 20H100A8 8 0 0 1 108 28V44", "M108 84V100A8 8 0 0 1 100 108H84", "M44 108H28A8 8 0 0 1 20 100V84"],
-    wand: ["M24 104L80 48", "M96 14V34", "M86 24H106", "M104 54V66", "M98 60H110", "M60 16V26", "M55 21H65"],
-    grid: ["M24 24H56V56H24Z", "M72 24H104V56H72Z", "M24 72H56V104H24Z", "M72 72H104V104H72Z"],
     sparkle: ["M64 16C68 44 84 60 112 64C84 68 68 84 64 112C60 84 44 68 16 64C44 60 60 44 64 16Z"],
+    pen: ["M22 106L32 76L88 20L108 40L52 96Z", "M78 30L98 50"],
+    clip: ["M84 40V86A20 20 0 0 1 44 86V34A14 14 0 0 1 72 34V84A6 6 0 0 1 60 84V44"],
+    ribbon: ["M40 18H88V110L64 92L40 110Z"],
+    badge: ["M40 24H88A16 16 0 0 1 104 40V88A16 16 0 0 1 88 104H40A16 16 0 0 1 24 88V40A16 16 0 0 1 40 24Z", "M50 82L64 46L78 82", "M55 70H73"],
+    hex: ["M64 14L106 38V90L64 114L22 90V38Z"],
+    curl: ["M20 40H92A16 16 0 0 1 92 72H36", "M20 40V96H108"],
+    grid: ["M24 24H104V104H24Z", "M50 24V104", "M78 24V104", "M24 50H104", "M24 78H104"],
+    ruler: ["M20 44H108V84H20Z", "M36 44V58", "M52 44V64", "M68 44V58", "M84 44V64"],
+    charm: ["M64 14V40", "M40 72A24 24 0 1 0 88 72A24 24 0 1 0 40 72Z"],
+    crayon: ["M30 98L84 44L98 58L44 112H30Z", "M84 44L94 22L106 34L98 58"],
   };
-  const glyph = (n) => `<svg class="g" viewBox="0 0 128 128" aria-hidden="true">${G[n].map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+  const glyph = (n) => `<svg class="g" viewBox="0 0 128 128" aria-hidden="true">${(G[n] || G.sparkle).map((d) => `<path d="${d}"/>`).join("")}</svg>`;
 
-  /* ---------- SVG building blocks for templates ---------- */
-  const FONT = `-apple-system, 'SF Pro Display', 'Helvetica Neue', Helvetica, Arial, sans-serif`;
-  // Wrap text into tspans by an estimated glyph width (exports can't measure fonts)
-  function text(f, str, x, y, o = {}) {
-    const size = o.size || 32, weight = o.weight || 600, lh = (o.lh || 1.12) * size;
-    const per = size * (weight >= 700 ? 0.56 : 0.52);
-    const lines = [];
-    for (const para of String(str ?? "").split("\n")) {
-      let line = "";
-      for (const word of para.split(/\s+/).filter(Boolean)) {
-        const next = line ? line + " " + word : word;
-        if (o.maxW && next.length * per > o.maxW && line) { lines.push(line); line = word; } else line = next;
-      }
-      lines.push(line);
-    }
-    const shown = o.maxLines ? lines.slice(0, o.maxLines) : lines;
-    const dy0 = o.valign === "bottom" ? -(shown.length - 1) * lh : 0;
-    return `<text data-f="${f}" x="${x}" y="${y + dy0}" font-family="${FONT}" font-size="${size}" font-weight="${weight}"` +
-      ` fill="${o.fill || "#fff"}"${o.op != null ? ` fill-opacity="${o.op}"` : ""} text-anchor="${o.anchor || "start"}"` +
-      ` letter-spacing="${o.ls ?? (size > 60 ? -size * 0.03 : 0)}">` +
-      shown.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${esc(l) || " "}</tspan>`).join("") + `</text>`;
-  }
-  const rr = (x, y, w, h, r, attrs = "") => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" ${attrs}/>`;
-  const lin = (id, a, b, x2 = 1, y2 = 1) => `<linearGradient id="${id}" x1="0" y1="0" x2="${x2}" y2="${y2}"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
-  // An image slot: the uploaded picture, or generated placeholder UI art
-  function slot(f, src, x, y, w, h, r, accent = "#3d63ff", dark = false) {
-    const id = "mkc-" + f;
-    const clip = `<clipPath id="${id}">${rr(x, y, w, h, r)}</clipPath>`;
-    if (src) return `<defs>${clip}</defs><g data-f="${f}" clip-path="url(#${id})"><image href="${src}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"/></g>`;
-    const bg = dark ? "#111216" : "#f4f5f8", card = dark ? "#1c1d22" : "#ffffff", ink = dark ? "#2a2b31" : "#e6e8ee";
-    const u = Math.min(w, h) / 20, pad = u * 1.6;
-    let art = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${bg}"/>`;
-    art += rr(x + pad, y + pad, w - pad * 2, u * 2.2, u * 1.1, `fill="${card}"`);
-    art += rr(x + pad, y + pad * 2 + u * 2.2, w - pad * 2, h * 0.32, u * 1.4, `fill="url(#${id}-g)"`);
-    const cy = y + pad * 3 + u * 2.2 + h * 0.32, cols = w > h ? 3 : 2, cw = (w - pad * (cols + 1)) / cols;
-    for (let k = 0; k < cols; k++) art += rr(x + pad + k * (cw + pad), cy, cw, Math.max(u * 3, y + h - cy - pad), u, `fill="${card}"`);
-    for (let k = 0; k < cols; k++) art += rr(x + pad * 1.8 + k * (cw + pad), cy + u * 1.2, cw * 0.55, u * 0.8, u * 0.4, `fill="${ink}"`);
-    return `<defs>${clip}${lin(id + "-g", accent, shade(accent, -0.35))}</defs><g data-f="${f}" clip-path="url(#${id})">${art}</g>`;
-  }
-  // A GlossLine icon nested at (x, y) in any preset
-  function icon(f, name, style, x, y, size, theme = "light", accent = false) {
-    const ic = BY[name] || BY.home;
-    const svg = GL.render(ic, { style, theme, accent });
-    return `<g data-f="${f}">` + svg.replace(/^<svg[^>]*>/, `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 128 128">`) + `</g>`;
-  }
+  /* ---------- Colour helpers ---------- */
   const hex = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-  const shade = (h, t) => "#" + hex(h).map((v) => Math.round(t < 0 ? v * (1 + t) : v + (255 - v) * t).toString(16).padStart(2, "0")).join("");
-  const isDark = (h) => { const [r, g, b] = hex(h); return 0.2126 * r + 0.7152 * g + 0.0722 * b < 140; };
-  // Phone frame with a screen slot
-  function phone(f, src, x, y, w, accent, dark) {
-    const h = w * 2.05, r = w * 0.15, b = w * 0.045;
-    return `<g filter="url(#mk-shadow)">${rr(x, y, w, h, r, `fill="#0b0b0d" stroke="#2c2c32" stroke-width="${w * 0.012}"`)}</g>` +
-      slot(f, src, x + b, y + b, w - b * 2, h - b * 2, r - b, accent, dark) +
-      rr(x + w * 0.36, y + b * 1.7, w * 0.28, w * 0.075, w * 0.0375, `fill="#0b0b0d"`) +
-      rr(x, y, w, h, r, `fill="url(#mk-glare)"`);
+  const mix = (a, b, t) => "#" + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, "0")).join("");
+  const SWATCHES = ["#ffffff", "#f5f4f8", "#111114", "#7b3cc9", "#5b2cff", "#3a3cf2", "#1e7bff", "#2ee6d6", "#22c55e", "#b6ff3a",
+    "#ffd24a", "#ff9a1f", "#ff4f2b", "#e8289f", "#f24fe3", "#ff7ab8", "#8f1838", "#241f6e", "#c9b2ff", "#cdbfff"];
+  const GRADIENTS = [["#f24fe3", "#b616b3"], ["#7c5cff", "#2a1b8f"], ["#ff9a3c", "#ff3d77"], ["#2ee6d6", "#1e3fbf"], ["#b6ff3a", "#00a86b"],
+    ["#ffd24a", "#ff6b1a"], ["#0f0f14", "#2a2a3a"], ["#fdfcfb", "#e2d1c3"], ["#ff7ab8", "#7b3cc9"], ["#3a3cf2", "#e8289f"]];
+
+  /* ---------- Fonts for text layers (system fonts, so exports match) ---------- */
+  const FONTS = {
+    marker: { label: "Marker", stack: "'Bradley Hand', 'Segoe Print', 'Chalkboard SE', 'Comic Sans MS', cursive", weight: 700 },
+    script: { label: "Script", stack: "'Snell Roundhand', 'Segoe Script', 'Brush Script MT', cursive", weight: 700 },
+    chalk: { label: "Chalk", stack: "'Chalkduster', 'Chalkboard SE', 'Comic Sans MS', cursive", weight: 400 },
+    clean: { label: "Clean", stack: "-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif", weight: 700 },
+    heavy: { label: "Heavy", stack: "-apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif", weight: 900 },
+    serif: { label: "Serif", stack: "'New York', 'Iowan Old Style', Georgia, serif", weight: 700 },
+    mono: { label: "Mono", stack: "'SF Mono', Menlo, Consolas, monospace", weight: 700 },
+  };
+  const FONT_OPTS = Object.entries(FONTS).map(([id, f]) => [id, f.label]);
+
+  /* ============================================================
+     Template: Showreel. A vector recreation of the reference layout,
+     drawn in the reference's own 736 x 575 units and scaled to 2048 x 1600.
+     ============================================================ */
+  const K = 2048 / 736;
+  function rhex(cx, cy, r, round = 6) {
+    const pts = Array.from({ length: 6 }, (_, i) => { const a = ((i * 60 - 90) * Math.PI) / 180; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; });
+    let d = "";
+    pts.forEach((c, i) => {
+      const p = pts[(i + 5) % 6], q = pts[(i + 1) % 6];
+      const l = Math.hypot(c[0] - p[0], c[1] - p[1]), k = round / l;
+      const a = [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k], b = [c[0] + (q[0] - c[0]) * k, c[1] + (q[1] - c[1]) * k];
+      d += `${i ? "L" : "M"}${a[0].toFixed(1)} ${a[1].toFixed(1)}Q${c[0].toFixed(1)} ${c[1].toFixed(1)} ${b[0].toFixed(1)} ${b[1].toFixed(1)}`;
+    });
+    return d + "Z";
   }
-  const SHADOW = `<filter id="mk-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="30" stdDeviation="40" flood-color="#000" flood-opacity=".35"/></filter>` +
-    `<linearGradient id="mk-glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".14"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>`;
+  const textEl = (v, id, x, y, base, rot, extra = "") => {
+    const fnt = FONTS[v[id + "Font"]] || FONTS.marker, size = (base * (v[id + "Size"] || 100)) / 100;
+    return `<text data-f="${id}" x="${x}" y="${y}" text-anchor="middle" font-family="${esc(fnt.stack)}" font-weight="${fnt.weight}" font-size="${size.toFixed(1)}"` +
+      ` fill="${v[id + "Color"]}" transform="rotate(${rot} ${x} ${y})"${extra}>${esc(v[id])}</text>`;
+  };
 
-  const PRESET_OPTS = GL.styles.filter((s) => !s.brandOnly).map((s) => [s.id, s.label]);
+  const SHOWREEL = {
+    id: "showreel", name: "Showreel 2026", w: 2048, h: 1600, tag: "Cover",
+    tools: ["text", "background", "colours", "elements", "media"],
+    fields: [
+      { id: "title", type: "text", tool: "text", label: "Title", value: "Showreel" },
+      { id: "titleFont", type: "font", value: "marker" }, { id: "titleColor", type: "color", value: "#6b2fc4" }, { id: "titleSize", type: "range", value: 100 },
+      { id: "year", type: "text", tool: "text", label: "Year", value: "2026" },
+      { id: "yearFont", type: "font", value: "marker" }, { id: "yearColor", type: "color", value: "#5e28b0" }, { id: "yearSize", type: "range", value: 100 },
+      { id: "badge", type: "text", tool: "text", label: "Badge", value: "Ae" },
+      { id: "badgeFont", type: "font", value: "clean" }, { id: "badgeColor", type: "color", value: "#cdbfff" }, { id: "badgeSize", type: "range", value: 100 },
 
-  /* ---------- Sample templates (dummy until the real mockups arrive) ---------- */
-  const TEMPLATES = [
-    {
-      id: "phone-launch", name: "App launch", cat: "devices", w: 1600, h: 1200, tag: "Phone",
-      fields: [
-        { id: "badge", type: "text", label: "Badge", value: "New on iOS" },
-        { id: "headline", type: "textarea", label: "Headline", value: "Your app, beautifully shipped." },
-        { id: "sub", type: "textarea", label: "Subline", value: "Drop in a screenshot, rewrite every word, export in 4K." },
-        { id: "screen", type: "image", label: "Screenshot" },
-        { id: "bg1", type: "color", label: "Background", value: "#0b1026", group: "Colours" },
-        { id: "bg2", type: "color", label: "Glow", value: "#3d63ff", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#ffffff", group: "Colours" },
-      ],
-      render: (v, o) => `<defs>${SHADOW}${lin("bg", v.bg1, v.bg2)}<radialGradient id="halo" cx=".7" cy=".5" r=".6"><stop offset="0" stop-color="${v.bg2}" stop-opacity=".55"/><stop offset="1" stop-color="${v.bg2}" stop-opacity="0"/></radialGradient></defs>` +
-        (o.transparent ? "" : `<rect data-f="bg1" width="1600" height="1200" fill="url(#bg)"/><rect data-f="bg2" width="1600" height="1200" fill="url(#halo)"/>`) +
-        `<g data-f="badge">${rr(120, 330, Math.max(180, String(v.badge).length * 17 + 56), 52, 26, `fill="${v.ink}" fill-opacity=".12" stroke="${v.ink}" stroke-opacity=".22"`)}</g>` +
-        text("badge", v.badge, 148, 365, { size: 26, weight: 600, fill: v.ink }) +
-        text("headline", v.headline, 120, 500, { size: 92, weight: 800, fill: v.ink, maxW: 700, lh: 1.04, maxLines: 4 }) +
-        text("sub", v.sub, 120, 800, { size: 32, weight: 500, fill: v.ink, op: 0.72, maxW: 640, lh: 1.35, maxLines: 3 }) +
-        phone("screen", v.screen, 940, 110, 480, v.bg2, false),
+      { id: "bgType", type: "select", tool: "background", label: "Style", value: "gradient", options: [["gradient", "Gradient"], ["solid", "Solid"], ["photo", "Photo"]] },
+      { id: "bgA", type: "color", tool: "background", label: "Main", value: "#f24fe3" },
+      { id: "bgB", type: "color", tool: "background", label: "Edge", value: "#b616b3" },
+      { id: "bgPhoto", type: "image", tool: "background", label: "Photo" },
+
+      { id: "board1", type: "color", tool: "colours", label: "Board", value: "#3a3cf2" },
+      { id: "board2", type: "color", tool: "colours", label: "Board glow", value: "#7d2fe3" },
+      { id: "curl", type: "color", tool: "colours", label: "Curled sheet", value: "#d653e8" },
+      { id: "paper", type: "color", tool: "colours", label: "Paper", value: "#f6f5fa" },
+      { id: "gridColor", type: "color", tool: "colours", label: "Grid lines", value: "#c3c8e0" },
+      { id: "pen", type: "color", tool: "colours", label: "Pen", value: "#e8289f" },
+      { id: "binder", type: "color", tool: "colours", label: "Clip", value: "#8f1838" },
+      { id: "ribbon", type: "color", tool: "colours", label: "Ribbon", value: "#f262a8" },
+      { id: "badgeBg", type: "color", tool: "colours", label: "Badge", value: "#241f6e" },
+      { id: "hexBg", type: "color", tool: "colours", label: "Logo badge", value: "#16205e" },
+
+      { id: "showCurl", type: "toggle", tool: "elements", label: "Curled sheet", icon: "curl", value: true },
+      { id: "showPen", type: "toggle", tool: "elements", label: "Pen", icon: "pen", value: true },
+      { id: "showPaperclip", type: "toggle", tool: "elements", label: "Paperclip", icon: "clip", value: true },
+      { id: "showBinder", type: "toggle", tool: "elements", label: "Clip & charm", icon: "charm", value: true },
+      { id: "showBadge", type: "toggle", tool: "elements", label: "Badge", icon: "badge", value: true },
+      { id: "showHex", type: "toggle", tool: "elements", label: "Logo badge", icon: "hex", value: true },
+      { id: "showRibbon", type: "toggle", tool: "elements", label: "Ribbon", icon: "ribbon", value: true },
+      { id: "showGrid", type: "toggle", tool: "elements", label: "Grid", icon: "grid", value: true },
+      { id: "showRuler", type: "toggle", tool: "elements", label: "Ruler marks", icon: "ruler", value: true },
+      { id: "crayon", type: "toggle", tool: "elements", label: "Crayon texture", icon: "crayon", value: true },
+
+      { id: "logo", type: "image", tool: "media", label: "Logo", hint: "Shown in the hexagon badge" },
+      { id: "charm", type: "image", tool: "media", label: "Sticker", hint: "Hangs from the clip. Transparent PNGs look best" },
+    ],
+    render(v, o = {}) {
+      const P = "M96 238H632L627 518Q626 528 616 528L70 511Q50 509 53 490Q68 360 96 238Z"; // the grid paper
+      const silver = `<linearGradient id="sv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#c9ccd6"/><stop offset="1" stop-color="#7d8190"/></linearGradient>`;
+      const gold = `<linearGradient id="au" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0b0"/><stop offset=".45" stop-color="#e3b448"/><stop offset="1" stop-color="#8f6416"/></linearGradient>`;
+      let d = silver + gold +
+        `<radialGradient id="bgr" cx=".45" cy=".42" r=".75"><stop offset="0" stop-color="${v.bgA}"/><stop offset=".6" stop-color="${mix(v.bgA, v.bgB, 0.45)}"/><stop offset="1" stop-color="${v.bgB}"/></radialGradient>` +
+        `<linearGradient id="brd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${v.board1}"/><stop offset=".55" stop-color="${mix(v.board1, v.board2, 0.6)}"/><stop offset="1" stop-color="${v.board2}"/></linearGradient>` +
+        `<linearGradient id="roll" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(v.board2, "#ffffff", 0.18)}"/><stop offset=".35" stop-color="${v.board2}"/><stop offset="1" stop-color="${mix(v.board2, "#000000", 0.45)}"/></linearGradient>` +
+        `<pattern id="bgrid" width="22" height="22" patternUnits="userSpaceOnUse"><path d="M22 0H0V22" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width=".8"/></pattern>` +
+        `<pattern id="pgrid" width="14" height="14" patternUnits="userSpaceOnUse" x="96" y="238"><path d="M14 0H0V14" fill="none" stroke="${v.gridColor}" stroke-width=".7"/></pattern>` +
+        `<pattern id="pgrid5" width="70" height="70" patternUnits="userSpaceOnUse" x="96" y="238"><path d="M70 0H0V70" fill="none" stroke="${v.gridColor}" stroke-width="1.3"/></pattern>` +
+        `<linearGradient id="cu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(v.curl, "#ffffff", 0.5)}"/><stop offset=".38" stop-color="${mix(v.curl, "#ffffff", 0.12)}"/><stop offset=".8" stop-color="${v.curl}"/><stop offset="1" stop-color="${mix(v.curl, "#000000", 0.25)}"/></linearGradient>` +
+        `<linearGradient id="pn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(v.pen, "#ffffff", 0.55)}"/><stop offset=".42" stop-color="${v.pen}"/><stop offset="1" stop-color="${mix(v.pen, "#000000", 0.4)}"/></linearGradient>` +
+        `<linearGradient id="bd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(v.binder, "#ffffff", 0.3)}"/><stop offset=".5" stop-color="${v.binder}"/><stop offset="1" stop-color="${mix(v.binder, "#000000", 0.45)}"/></linearGradient>` +
+        `<linearGradient id="rb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${mix(v.ribbon, "#000000", 0.18)}"/><stop offset=".5" stop-color="${v.ribbon}"/><stop offset="1" stop-color="${mix(v.ribbon, "#ffffff", 0.25)}"/></linearGradient>` +
+        `<linearGradient id="bdg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(v.badgeBg, "#ffffff", 0.18)}"/><stop offset="1" stop-color="${mix(v.badgeBg, "#000000", 0.35)}"/></linearGradient>` +
+        `<linearGradient id="hx" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(v.hexBg, "#ffffff", 0.22)}"/><stop offset="1" stop-color="${mix(v.hexBg, "#000000", 0.4)}"/></linearGradient>` +
+        `<linearGradient id="pshade" x1="0" y1="0" x2="1" y2="1"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#2a1a5a" stop-opacity=".16"/></linearGradient>` +
+        `<linearGradient id="ptop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1460" stop-opacity=".28"/><stop offset="1" stop-color="#3a1460" stop-opacity="0"/></linearGradient>` +
+        `<radialGradient id="orb" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#efe6ff"/><stop offset=".45" stop-color="#a684f5"/><stop offset="1" stop-color="#3c1f86"/></radialGradient>` +
+        `<clipPath id="paperc"><path d="${P}"/></clipPath>` +
+        `<clipPath id="hexc"><path d="${rhex(566, 42, 30, 6)}"/></clipPath>` +
+        `<filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>` +
+        `<filter id="drop" x="-20%" y="-20%" width="140%" height="160%"><feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#3a0a4a" flood-opacity=".35"/></filter>` +
+        `<filter id="crayon" x="-5%" y="-10%" width="110%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="2" seed="4" result="n"/>` +
+        `<feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="dsp"/>` +
+        `<feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.6 1.62" result="a"/><feComposite in="dsp" in2="a" operator="in"/></filter>`;
+
+      let b = "";
+      // background
+      if (!o.transparent) {
+        if (v.bgType === "photo" && v.bgPhoto) b += `<image data-f="bgPhoto" href="${v.bgPhoto}" x="0" y="0" width="736" height="575" preserveAspectRatio="xMidYMid slice"/>`;
+        else b += `<rect data-f="bgA" width="736" height="575" fill="${v.bgType === "solid" ? v.bgA : "url(#bgr)"}"/>`;
+      }
+      // board: panel, edge, grid, clouds, bottom roll with perforations
+      b += `<g data-f="board1" filter="url(#drop)"><path d="M168 -10H660Q668 -10 668 -2V520H168Z" fill="url(#brd)"/>` +
+        `<path d="M660 -10H668Q674 -10 674 0V520H660Z" fill="${mix(v.board2, "#000000", 0.5)}"/></g>` +
+        `<path d="M168 -10H660V520H168Z" fill="url(#bgrid)"/>` +
+        `<g opacity=".55" filter="url(#soft)"><ellipse cx="300" cy="44" rx="120" ry="34" fill="#fff" opacity=".55"/><ellipse cx="470" cy="70" rx="90" ry="26" fill="#fff" opacity=".4"/><ellipse cx="620" cy="300" rx="40" ry="120" fill="#fff" opacity=".18"/></g>` +
+        `<g data-f="board2"><rect x="60" y="506" width="608" height="90" rx="16" fill="url(#roll)"/>` +
+        `<rect x="60" y="512" width="608" height="6" fill="#fff" opacity=".18"/>` +
+        Array.from({ length: 80 }, (_, i) => `<circle cx="${78 + i * 7.3}" cy="548" r="1.5" fill="#fff" opacity=".75"/>`).join("") + `</g>`;
+      // logo badge (hexagon) on the board
+      if (v.showHex) {
+        b += `<g data-f="logo" filter="url(#drop)"><path d="${rhex(566, 42, 34, 8)}" fill="url(#hx)"/><path d="${rhex(566, 42, 34, 8)}" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="1.5"/>` +
+          (v.logo ? `<image href="${v.logo}" x="536" y="12" width="60" height="60" preserveAspectRatio="xMidYMid slice" clip-path="url(#hexc)"/>`
+            : `<path d="M579 31A17 17 0 1 0 580 54" fill="none" stroke="#47d4ff" stroke-width="6" stroke-linecap="round"/><path d="M571 36A8 8 0 1 0 572 49" fill="none" stroke="#a8ecff" stroke-width="3" stroke-linecap="round"/>`) + `</g>`;
+      }
+      // curled sheet + binding strip
+      if (v.showCurl) {
+        b += `<g data-f="curl" filter="url(#drop)"><path d="M100 114Q99 99 114 98L606 101Q636 102 640 124V200Q640 214 626 214L118 216Q101 216 100 200Z" fill="url(#cu)"/>` +
+          `<path d="M604 101Q640 102 643 142Q645 182 627 214H612Q632 172 604 101Z" fill="#fff" opacity=".35"/>` +
+          `<rect x="112" y="106" width="480" height="16" rx="8" fill="#fff" opacity=".35" filter="url(#soft)"/></g>`;
+      }
+      b += `<rect x="124" y="211" width="508" height="29" rx="5" fill="#f4ecff" opacity=".95"/><rect x="124" y="236" width="508" height="4" fill="#5a2a8a" opacity=".18"/>`;
+      // pen
+      if (v.showPen) {
+        b += `<g data-f="pen" filter="url(#drop)"><path d="M356 205L390 197V213Z" fill="url(#sv)"/><rect x="388" y="196" width="230" height="17" rx="8.5" fill="url(#pn)"/>` +
+          `<rect x="496" y="195" width="16" height="19" rx="2.5" fill="url(#sv)"/><rect x="600" y="189" width="46" height="7" rx="3.5" fill="url(#sv)"/>` +
+          `<rect x="612" y="197" width="34" height="15" rx="7" fill="${mix(v.pen, "#000000", 0.35)}"/><rect x="392" y="199" width="220" height="3" rx="1.5" fill="#fff" opacity=".55"/></g>`;
+      }
+      // the grid paper, with shading, ruler and marks
+      b += `<g data-f="paper" filter="url(#drop)"><path d="${P}" fill="${v.paper}"/></g><g clip-path="url(#paperc)">` +
+        (v.showGrid ? `<rect x="40" y="230" width="600" height="310" fill="url(#pgrid)" opacity=".9"/><rect x="40" y="230" width="600" height="310" fill="url(#pgrid5)" opacity=".7"/>` : "") +
+        `<rect x="40" y="238" width="600" height="34" fill="url(#ptop)"/><path d="${P}" fill="url(#pshade)"/></g>`;
+      if (v.showRuler) {
+        let t = "";
+        for (let y = 290, k = 0; y < 500; y += 6, k++) t += `<path d="M${626 - (k % 5 ? 5 : 10)} ${y}H626" stroke="#8c92ad" stroke-width=".8"/>`;
+        for (let x = 140, k = 0; x < 600; x += 6, k++) t += `<path d="M${x} ${512 - (k % 5 ? 4 : 8)}V512" stroke="#8c92ad" stroke-width=".8" transform="skewX(0)"/>`;
+        t += [468, 486, 504, 522].map((x) => `<circle cx="${x}" cy="258" r="5" fill="none" stroke="#8c92ad" stroke-width="1"/>`).join("");
+        b += `<g opacity=".85">${t}</g>`;
+      }
+      // handwriting
+      const tex = v.crayon ? ` filter="url(#crayon)"` : "";
+      b += textEl(v, "title", 362, 376, 114, -4, tex) + textEl(v, "year", 296, 474, 84, -3, tex);
+      // paperclip
+      if (v.showPaperclip) b += `<g data-f="showPaperclip"><path d="M86 287H124A6.5 6.5 0 0 0 124 274H91A4.5 4.5 0 0 0 91 283H119" fill="none" stroke="url(#au)" stroke-width="2.8" stroke-linecap="round"/></g>`;
+      // ribbon bookmark
+      if (v.showRibbon) b += `<g data-f="ribbon" filter="url(#drop)"><path d="M82 500H110V568L96 555L82 568Z" fill="url(#rb)"/><path d="M82 500H110V508H82Z" fill="#000" opacity=".12"/></g>`;
+      // binder clip, string and charm
+      if (v.showBinder) {
+        b += `<path d="M575 252Q600 236 622 244" fill="none" stroke="url(#au)" stroke-width="2.4"/><circle cx="622" cy="246" r="4" fill="none" stroke="url(#au)" stroke-width="2"/>` +
+          `<g data-f="binder" filter="url(#drop)"><path d="M548 258L571 249L591 262L589 285L566 294L546 281Z" fill="url(#bd)"/><path d="M552 260L571 252L587 263" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5"/></g>` +
+          `<path d="M622 250Q628 282 650 318" fill="none" stroke="#e8c25a" stroke-width="1.4"/>`;
+        b += v.charm
+          ? `<image data-f="charm" href="${v.charm}" x="596" y="300" width="128" height="128" preserveAspectRatio="xMidYMid meet" filter="url(#drop)"/>`
+          : `<g data-f="charm" filter="url(#drop)"><rect x="643" y="314" width="14" height="10" rx="3" fill="url(#au)"/><circle cx="650" cy="356" r="33" fill="url(#orb)"/>` +
+            `<ellipse cx="638" cy="341" rx="12" ry="8" fill="#fff" opacity=".7"/><path d="M650 342L655 352L666 354L658 361L660 372L650 367L640 372L642 361L634 354L645 352Z" fill="#fff" opacity=".9"/></g>`;
+      }
+      // badge with pushpin
+      if (v.showBadge) {
+        const fb = FONTS[v.badgeFont] || FONTS.clean;
+        b += `<g data-f="badge" filter="url(#drop)"><rect x="26" y="428" width="68" height="68" rx="16" fill="url(#bdg)"/>` +
+          `<rect x="27" y="429" width="66" height="66" rx="15" fill="none" stroke="#a99bff" stroke-opacity=".7" stroke-width="2"/>` +
+          `<text x="60" y="474" text-anchor="middle" font-family="${esc(fb.stack)}" font-weight="${fb.weight}" font-size="${(30 * (v.badgeSize || 100) / 100).toFixed(1)}" fill="${v.badgeColor}">${esc(v.badge)}</text></g>` +
+          `<circle cx="48" cy="432" r="8" fill="url(#au)"/><circle cx="46" cy="430" r="2.5" fill="#fff" opacity=".8"/>`;
+      }
+      return `<defs>${d}</defs><g transform="scale(${K.toFixed(5)})">${b}</g>`;
     },
-    {
-      id: "laptop-web", name: "Website on laptop", cat: "devices", w: 1600, h: 1000, tag: "Laptop",
-      fields: [
-        { id: "title", type: "text", label: "Title", value: "Launch week, done right." },
-        { id: "caption", type: "text", label: "Caption", value: "A landing page that sells itself." },
-        { id: "screen", type: "image", label: "Screenshot" },
-        { id: "bg1", type: "color", label: "Background top", value: "#f4f1ec", group: "Colours" },
-        { id: "bg2", type: "color", label: "Background bottom", value: "#e2dbd0", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#141417", group: "Colours" },
-        { id: "accent", type: "color", label: "Accent", value: "#ff6a3d", group: "Colours" },
-      ],
-      render: (v, o) => `<defs>${SHADOW}${lin("bg", v.bg1, v.bg2, 0, 1)}${lin("base", "#e7e8ec", "#9fa3ad", 0, 1)}</defs>` +
-        (o.transparent ? "" : `<rect data-f="bg1" width="1600" height="1000" fill="url(#bg)"/>`) +
-        text("title", v.title, 800, 118, { size: 60, weight: 800, fill: v.ink, anchor: "middle" }) +
-        text("caption", v.caption, 800, 172, { size: 28, weight: 500, fill: v.ink, op: 0.6, anchor: "middle" }) +
-        `<g filter="url(#mk-shadow)">${rr(330, 230, 940, 600, 30, `fill="#111114" stroke="#33343a" stroke-width="3"`)}</g>` +
-        slot("screen", v.screen, 352, 252, 896, 556, 12, v.accent) +
-        `<path d="M230 836H1370L1340 878Q1334 886 1322 886H278Q266 886 260 878Z" fill="url(#base)"/>` +
-        rr(720, 836, 160, 12, 6, `fill="#8c909a"`),
-    },
-    {
-      id: "browser", name: "Browser window", cat: "devices", w: 1600, h: 1000, tag: "Web",
-      fields: [
-        { id: "url", type: "text", label: "Address", value: "glossline.app" },
-        { id: "screen", type: "image", label: "Page screenshot" },
-        { id: "frame", type: "select", label: "Window", value: "light", options: [["light", "Light"], ["dark", "Dark"]] },
-        { id: "bg1", type: "color", label: "Background", value: "#7c5cff", group: "Colours" },
-        { id: "bg2", type: "color", label: "Background 2", value: "#ff7ab6", group: "Colours" },
-      ],
-      render: (v, o) => {
-        const dk = v.frame === "dark", chrome = dk ? "#1e1f24" : "#f3f4f7", pill = dk ? "#2c2d33" : "#ffffff", ink = dk ? "#c9cad1" : "#5b5d66";
-        return `<defs>${SHADOW}${lin("bg", v.bg1, v.bg2)}</defs>` +
-          (o.transparent ? "" : `<rect data-f="bg1" width="1600" height="1000" fill="url(#bg)"/>`) +
-          `<g data-f="frame" filter="url(#mk-shadow)">${rr(150, 110, 1300, 800, 26, `fill="${chrome}"`)}</g>` +
-          ["#ff5f57", "#febc2e", "#28c840"].map((c, k) => `<circle cx="${196 + k * 34}" cy="150" r="10" fill="${c}"/>`).join("") +
-          `<g data-f="url">${rr(560, 130, 480, 40, 20, `fill="${pill}"`)}</g>` +
-          text("url", v.url, 800, 158, { size: 20, weight: 500, fill: ink, anchor: "middle" }) +
-          slot("screen", v.screen, 150, 190, 1300, 720, 0, v.bg1, dk) +
-          `<path d="M150 190H1450V884Q1450 910 1424 910H176Q150 910 150 884Z" fill="none"/>`;
-      },
-    },
-    {
-      id: "appstore", name: "App Store shot", cat: "devices", w: 1290, h: 2796, tag: "Store",
-      fields: [
-        { id: "headline", type: "textarea", label: "Headline", value: "Plan your week in seconds" },
-        { id: "sub", type: "text", label: "Subline", value: "Smart lists that sort themselves" },
-        { id: "screen", type: "image", label: "Screenshot" },
-        { id: "bg1", type: "color", label: "Background", value: "#ffd84d", group: "Colours" },
-        { id: "bg2", type: "color", label: "Background 2", value: "#ff9f1a", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#1b1306", group: "Colours" },
-      ],
-      render: (v, o) => `<defs>${SHADOW}${lin("bg", v.bg1, v.bg2, 0, 1)}</defs>` +
-        (o.transparent ? "" : `<rect data-f="bg1" width="1290" height="2796" fill="url(#bg)"/>`) +
-        text("headline", v.headline, 645, 300, { size: 120, weight: 800, fill: v.ink, anchor: "middle", maxW: 1080, lh: 1.02, maxLines: 3 }) +
-        text("sub", v.sub, 645, 620, { size: 46, weight: 500, fill: v.ink, op: 0.7, anchor: "middle", maxW: 1080 }) +
-        phone("screen", v.screen, 245, 760, 800, v.bg2, false),
-    },
-    {
-      id: "post-square", name: "Square post", cat: "social", w: 1080, h: 1080, tag: "Social",
-      fields: [
-        { id: "icon", type: "icon", label: "Icon", value: "sparkles" },
-        { id: "iconStyle", type: "select", label: "Icon preset", value: "3d", options: PRESET_OPTS },
-        { id: "headline", type: "textarea", label: "Headline", value: "Ship the update people actually notice." },
-        { id: "body", type: "textarea", label: "Body", value: "Six presets. One hand-drawn set. Zero design debt." },
-        { id: "handle", type: "text", label: "Handle", value: "@glossline" },
-        { id: "bg1", type: "color", label: "Background", value: "#111114", group: "Colours" },
-        { id: "bg2", type: "color", label: "Gradient", value: "#3a2a7a", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#ffffff", group: "Colours" },
-      ],
-      render: (v, o) => `<defs>${lin("bg", v.bg1, v.bg2)}</defs>` +
-        (o.transparent ? "" : `<rect data-f="bg1" width="1080" height="1080" fill="url(#bg)"/>`) +
-        icon("icon", v.icon, v.iconStyle, 90, 90, 230, isDark(v.bg1) ? "dark" : "light") +
-        text("headline", v.headline, 96, 520, { size: 88, weight: 800, fill: v.ink, maxW: 880, lh: 1.04, maxLines: 4 }) +
-        text("body", v.body, 96, 880, { size: 34, weight: 500, fill: v.ink, op: 0.7, maxW: 860, lh: 1.3, maxLines: 2 }) +
-        text("handle", v.handle, 984, 1000, { size: 28, weight: 600, fill: v.ink, op: 0.55, anchor: "end" }),
-    },
-    {
-      id: "story", name: "Story", cat: "social", w: 1080, h: 1920, tag: "9:16",
-      fields: [
-        { id: "photo", type: "image", label: "Photo" },
-        { id: "kicker", type: "text", label: "Kicker", value: "OUT NOW" },
-        { id: "headline", type: "textarea", label: "Headline", value: "The glossiest icons on the internet" },
-        { id: "cta", type: "text", label: "Button", value: "Swipe up" },
-        { id: "bg1", type: "color", label: "Background", value: "#0d0d10", group: "Colours" },
-        { id: "accent", type: "color", label: "Accent", value: "#30d158", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#ffffff", group: "Colours" },
-      ],
-      render: (v, o) => `<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="${v.bg1}" stop-opacity="0"/><stop offset="1" stop-color="${v.bg1}"/></linearGradient></defs>` +
-        (o.transparent ? "" : `<rect data-f="bg1" width="1080" height="1920" fill="${v.bg1}"/>`) +
-        slot("photo", v.photo, 0, 0, 1080, 1240, 0, v.accent, true) +
-        `<rect y="0" width="1080" height="1250" fill="url(#fade)" pointer-events="none"/>` +
-        text("kicker", v.kicker, 90, 1290, { size: 34, weight: 700, fill: v.accent, ls: 6 }) +
-        text("headline", v.headline, 90, 1400, { size: 104, weight: 800, fill: v.ink, maxW: 900, lh: 1.02, maxLines: 3 }) +
-        `<g data-f="cta">${rr(90, 1700, 380, 100, 50, `fill="${v.accent}"`)}</g>` +
-        text("cta", v.cta, 280, 1764, { size: 36, weight: 700, fill: isDark(v.accent) ? "#fff" : "#0b0b0d", anchor: "middle" }),
-    },
-    {
-      id: "business-card", name: "Business card", cat: "print", w: 1050, h: 600, tag: "Print",
-      fields: [
-        { id: "icon", type: "icon", label: "Logo", value: "diamond" },
-        { id: "iconStyle", type: "select", label: "Logo preset", value: "metal", options: PRESET_OPTS },
-        { id: "name", type: "text", label: "Name", value: "Anubhav Singh" },
-        { id: "role", type: "text", label: "Role", value: "Founder, GlossLine" },
-        { id: "email", type: "text", label: "Email", value: "hello@glossline.app" },
-        { id: "phone", type: "text", label: "Phone", value: "+91 00000 00000" },
-        { id: "bg1", type: "color", label: "Card", value: "#f6f5f2", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#141417", group: "Colours" },
-        { id: "accent", type: "color", label: "Accent", value: "#0a32f5", group: "Colours" },
-      ],
-      render: (v, o) => (o.transparent ? "" : `<rect data-f="bg1" width="1050" height="600" fill="${v.bg1}"/>`) +
-        `<rect data-f="accent" x="0" y="0" width="16" height="600" fill="${v.accent}"/>` +
-        icon("icon", v.icon, v.iconStyle, 80, 74, 132, isDark(v.bg1) ? "dark" : "light") +
-        text("name", v.name, 84, 330, { size: 56, weight: 800, fill: v.ink }) +
-        text("role", v.role, 84, 378, { size: 28, weight: 500, fill: v.ink, op: 0.6 }) +
-        `<rect x="84" y="420" width="882" height="2" fill="${v.ink}" fill-opacity=".1"/>` +
-        text("email", v.email, 84, 492, { size: 26, weight: 600, fill: v.accent }) +
-        text("phone", v.phone, 966, 492, { size: 26, weight: 500, fill: v.ink, op: 0.7, anchor: "end" }),
-    },
-    {
-      id: "poster", name: "Event poster", cat: "print", w: 1200, h: 1700, tag: "Poster",
-      fields: [
-        { id: "icon", type: "icon", label: "Hero icon", value: "trophy" },
-        { id: "iconStyle", type: "select", label: "Icon preset", value: "glow", options: PRESET_OPTS },
-        { id: "title", type: "textarea", label: "Title", value: "Design Night 2027" },
-        { id: "date", type: "text", label: "Date", value: "Fri · 14 May · 7 pm" },
-        { id: "venue", type: "text", label: "Venue", value: "The Glass House, Bengaluru" },
-        { id: "bg1", type: "color", label: "Background", value: "#07060f", group: "Colours" },
-        { id: "bg2", type: "color", label: "Glow", value: "#6366f1", group: "Colours" },
-        { id: "ink", type: "color", label: "Text", value: "#ffffff", group: "Colours" },
-      ],
-      render: (v, o) => `<defs><radialGradient id="glow" cx=".5" cy=".36" r=".55"><stop offset="0" stop-color="${v.bg2}" stop-opacity=".6"/><stop offset="1" stop-color="${v.bg2}" stop-opacity="0"/></radialGradient></defs>` +
-        (o.transparent ? "" : `<rect data-f="bg1" width="1200" height="1700" fill="${v.bg1}"/><rect data-f="bg2" width="1200" height="1700" fill="url(#glow)"/>`) +
-        `<rect x="40" y="40" width="1120" height="1620" rx="36" fill="none" stroke="${v.ink}" stroke-opacity=".18" stroke-width="3"/>` +
-        icon("icon", v.icon, v.iconStyle, 360, 180, 480, isDark(v.bg1) ? "dark" : "light") +
-        text("title", v.title, 600, 900, { size: 140, weight: 800, fill: v.ink, anchor: "middle", maxW: 1000, lh: 1, maxLines: 3 }) +
-        text("date", v.date, 600, 1400, { size: 44, weight: 700, fill: v.ink, anchor: "middle" }) +
-        text("venue", v.venue, 600, 1470, { size: 34, weight: 500, fill: v.ink, op: 0.65, anchor: "middle" }),
-    },
-  ];
-  const CATS = [["all", "All"], ["devices", "Devices"], ["social", "Social"], ["print", "Print"]];
+  };
+  const TEMPLATES = [SHOWREEL];
   const TPL = Object.fromEntries(TEMPLATES.map((t) => [t.id, t]));
+
+  const TOOLS = {
+    text: { label: "Text", icon: "text" },
+    background: { label: "Background", icon: "bg" },
+    colours: { label: "Colours", icon: "colours" },
+    elements: { label: "Elements", icon: "elements" },
+    media: { label: "Media", icon: "media" },
+  };
 
   const defaults = (t) => Object.fromEntries(t.fields.map((f) => [f.id, f.value ?? ""]));
   const svgOf = (t, v, o = {}) => `<svg xmlns="http://www.w3.org/2000/svg" width="${o.w || t.w}" height="${o.h || t.h}" viewBox="0 0 ${t.w} ${t.h}">${t.render(v, o)}</svg>`;
   const uriOf = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-
-  /* ---------- Storage ---------- */
   const store = {
     get: (k) => { try { return JSON.parse(localStorage.getItem("gl.mk." + k)); } catch { return null; } },
     set: (k, v) => { try { localStorage.setItem("gl.mk." + k, JSON.stringify(v)); return true; } catch { return false; } },
   };
 
-  /* ---------- DOM ---------- */
-  const view = $("#tools"), stage = $("#stage");
-  const nav = $("#topnav");
-  let open = false;
-
-  function renderShell() {
+  /* ---------- Gallery ---------- */
+  const view = $("#tools");
+  let built = false;
+  function build() {
+    built = true;
     view.innerHTML = `
       <div class="tl-scroll" id="tlGallery">
         <header class="tl-head">
-          <div class="tl-eyebrow bz"><span class="bz-in"><span class="tl-spark">${glyph("sparkle")}</span>Tools<span class="tl-sep"></span><span class="tl-dim">Mockup studio</span></span></div>
           <h1 class="tl-title">Make it look <span class="tl-shine">shipped.</span></h1>
-          <p class="tl-sub">Pick a template, change every word, colour, image and icon, then export in 4K.</p>
-          <div class="tl-tools" role="tablist" aria-label="Tools">
-            <button class="tl-tool on" role="tab" aria-selected="true">${glyph("grid")}<span>Mockups</span></button>
-            <button class="tl-tool" role="tab" aria-selected="false" disabled>${glyph("wand")}<span>Banners</span><i>Soon</i></button>
-            <button class="tl-tool" role="tab" aria-selected="false" disabled>${glyph("image")}<span>App tiles</span><i>Soon</i></button>
-          </div>
+          <p class="tl-sub">Pick a template, tap anything to change it, export in 4K.</p>
         </header>
-        <nav class="tl-filters seg" data-key="tlcat" aria-label="Template type"><span class="thumb"></span>${CATS.map(([id, l]) => `<button data-cat="${id}">${l}</button>`).join("")}</nav>
         <div class="tl-grid" id="tlGrid" role="list"></div>
       </div>
-      <div class="mk" id="mk" hidden></div>`;
-    renderGrid("all");
+      <div class="ed" id="ed" hidden></div>`;
+    renderGrid();
   }
-
-  let curCat = "all";
-  function renderGrid(cat, animate = true) {
-    curCat = cat;
-    const grid = $("#tlGrid");
-    const list = TEMPLATES.filter((t) => cat === "all" || t.cat === cat);
-    grid.innerHTML = list.map((t, k) => {
+  function renderGrid() {
+    $("#tlGrid").innerHTML = TEMPLATES.map((t, k) => {
       const saved = store.get(t.id);
       const v = { ...defaults(t), ...(saved || {}) };
-      const tall = t.h / t.w > 1.3;
       return `
-        <button class="tl-card${animate ? " rise" : ""}${tall ? " tall" : ""}" role="listitem" data-tpl="${t.id}" style="--d:${k}">
-          <span class="tl-art"><img src="${uriOf(svgOf(t, v, { w: Math.round(t.w / 4), h: Math.round(t.h / 4) }))}" alt="" draggable="false"><span class="tl-sheen"></span></span>
-          <span class="tl-meta"><span class="tl-name">${esc(t.name)}</span><span class="tl-size">${t.w} × ${t.h}</span></span>
+        <button class="tl-card rise" role="listitem" data-tpl="${t.id}" style="--d:${k}">
+          <span class="tl-art"><img src="${uriOf(svgOf(t, v, { w: Math.round(t.w / 3), h: Math.round(t.h / 3) }))}" alt="" draggable="false"><span class="tl-sheen"></span></span>
+          <span class="tl-meta"><span class="tl-name">${esc(t.name)}</span><span class="tl-size">${t.w} × ${t.h} · 4K export</span></span>
           <span class="tl-tag">${esc(t.tag)}</span>
           ${saved ? `<span class="tl-edited">Edited</span>` : ""}
+          <span class="tl-open">Edit template</span>
         </button>`;
     }).join("");
-    const seg = $(".tl-filters");
-    const idx = CATS.findIndex(([id]) => id === cat);
-    seg.style.setProperty("--n", CATS.length);
-    seg.style.setProperty("--i", idx);
-    $$("button", seg).forEach((b, k) => b.setAttribute("aria-pressed", k === idx));
   }
-
-  /* ---------- Switching between Icons and Tools ---------- */
-  function setView(tools, { push = true } = {}) {
-    if (tools === open) return;
-    open = tools;
-    if (tools && !view.childElementCount) renderShell();
-    document.body.classList.toggle("tools-open", tools);
-    view.hidden = false;
-    view.setAttribute("aria-hidden", String(!tools));
-    stage.inert = tools;
-    view.inert = !tools;
-    $$("[data-nav]", nav).forEach((b) => b.setAttribute("aria-current", String((b.dataset.nav === "tools") === tools)));
-    nav.style.setProperty("--i", tools ? 1 : 0);
-    if (push) history.replaceState(null, "", tools ? "#tools" : location.pathname + location.search);
-    if (!tools) closeEditor(false);
-  }
-  nav.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-nav]");
-    if (b) setView(b.dataset.nav === "tools");
-  });
-
   view.addEventListener("click", (e) => {
-    const f = e.target.closest(".tl-filters [data-cat]");
-    if (f) { renderGrid(f.dataset.cat); return; }
     const card = e.target.closest(".tl-card");
     if (card) openEditor(card.dataset.tpl, card);
   });
-  // a little 3D tilt toward the pointer on template cards
   view.addEventListener("pointermove", (e) => {
     const card = e.target.closest?.(".tl-card");
     if (!card || reduce.matches || e.pointerType !== "mouse") return;
     const r = card.getBoundingClientRect();
-    card.style.setProperty("--rx", `${((e.clientY - r.top) / r.height - 0.5) * -7}deg`);
-    card.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * 9}deg`);
+    card.style.setProperty("--rx", `${((e.clientY - r.top) / r.height - 0.5) * -6}deg`);
+    card.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * 8}deg`);
     card.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
   });
   view.addEventListener("pointerout", (e) => {
@@ -353,8 +289,11 @@
     if (card && !card.contains(e.relatedTarget)) { card.style.removeProperty("--rx"); card.style.removeProperty("--ry"); }
   });
 
-  /* ---------- Editor ---------- */
-  const E = { t: null, v: null, hist: [], hi: -1, sel: null, zoom: "fit", saveT: 0 };
+  /* ============================================================
+     Editor (Edits-style): canvas, bottom tool dock, slide-up sheets
+     ============================================================ */
+  const E = { t: null, v: null, hist: [], hi: -1, tool: null, layer: null, sel: null, saveT: 0 };
+  const fieldOf = (id) => E.t.fields.find((f) => f.id === id);
 
   function openEditor(id, fromCard) {
     const t = TPL[id];
@@ -363,139 +302,91 @@
     E.v = { ...defaults(t), ...(store.get(t.id) || {}) };
     E.hist = [JSON.stringify(E.v)];
     E.hi = 0;
+    E.tool = null;
     E.sel = null;
-    const mk = $("#mk");
-    mk.innerHTML = editorHTML(t);
-    mk.hidden = false;
-    renderFields();
-    paint();
-    history.replaceState(null, "", "#tools/" + id);
-    requestAnimationFrame(() => {
-      mk.classList.add("open");
-      fit();
-      // the card's thumbnail flies into the canvas
-      const from = fromCard && $(".tl-art img", fromCard);
-      const to = $("#mkCanvas");
-      if (from && to && !reduce.matches) {
-        const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
-        const fly = from.cloneNode();
-        fly.className = "mk-fly";
-        Object.assign(fly.style, { left: a.left + "px", top: a.top + "px", width: a.width + "px", height: a.height + "px" });
-        document.body.appendChild(fly);
-        to.style.opacity = 0;
-        fly.animate([
-          { transform: "none", borderRadius: "14px" },
-          { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${b.width / a.width}, ${b.height / a.height})`, borderRadius: "4px" },
-        ], { duration: 620, easing: EASE, fill: "forwards" }).onfinish = () => { to.style.opacity = ""; fly.remove(); };
-      }
-    });
-    setTimeout(() => $(".mk-back", mk)?.focus({ preventScroll: true }), 50);
-  }
-
-  function closeEditor(updateHash = true) {
-    const mk = $("#mk");
-    if (!mk || mk.hidden) return;
-    mk.classList.remove("open");
-    closeExport();
-    setTimeout(() => { mk.hidden = true; mk.innerHTML = ""; }, reduce.matches ? 0 : 420);
-    if (updateHash) history.replaceState(null, "", "#tools");
-    renderGrid(curCat, false);
-  }
-
-  function editorHTML(t) {
-    return `
-      <header class="mk-bar">
-        <button class="mk-back" aria-label="Back to templates">${glyph("back")}<span>Templates</span></button>
-        <div class="mk-title"><strong>${esc(t.name)}</strong><span>${t.w} × ${t.h} · <span id="mkSaved">Saved</span></span></div>
-        <div class="mk-actions">
-          <button class="mk-ic" data-act="undo" aria-label="Undo" title="Undo (⌘Z)">${glyph("undo")}</button>
-          <button class="mk-ic" data-act="redo" aria-label="Redo" title="Redo (⇧⌘Z)">${glyph("redo")}</button>
-          <button class="mk-ic" data-act="fit" aria-label="Fit to screen" title="Fit (0)">${glyph("fit")}</button>
-          <button class="mk-ic" data-act="reset" aria-label="Reset template" title="Reset all content">${glyph("reset")}</button>
-          <button class="mk-export" data-act="export">${glyph("download")}<span>Export</span></button>
+    E.layer = t.fields.find((f) => f.type === "text")?.id || null;
+    const ed = $("#ed");
+    ed.innerHTML = `
+      <header class="ed-top">
+        <button class="ed-round" data-act="close" aria-label="Close editor">${glyph("close")}</button>
+        <div class="ed-name"><b>${esc(t.name)}</b><span id="edSaved">Saved</span></div>
+        <div class="ed-right">
+          <button class="ed-round" data-act="undo" aria-label="Undo" title="Undo (⌘Z)">${glyph("undo")}</button>
+          <button class="ed-round" data-act="redo" aria-label="Redo" title="Redo (⇧⌘Z)">${glyph("redo")}</button>
+          <button class="ed-export" data-act="export">Export</button>
         </div>
       </header>
-      <div class="mk-body">
-        <aside class="mk-panel" id="mkPanel" aria-label="Content"></aside>
-        <div class="mk-stage" id="mkStage">
-          <div class="mk-canvas" id="mkCanvas"></div>
-          <div class="mk-hover" id="mkHover"></div>
-          <div class="mk-sel" id="mkSel"><span></span></div>
-          <p class="mk-hint">Click anything to edit it · double-click text to type on the canvas</p>
-        </div>
+      <div class="ed-stage" id="edStage">
+        <div class="ed-canvas" id="edCanvas"></div>
+        <div class="ed-hover" id="edHover"></div>
+        <div class="ed-sel" id="edSel"><span></span></div>
       </div>
-      <div class="mk-pop bz" id="mkPop" hidden></div>`;
+      <section class="ed-sheet" id="edSheet" aria-live="polite"></section>
+      <nav class="ed-dock" id="edDock" aria-label="Tools">
+        ${t.tools.map((k) => `<button class="ed-tool" data-tool="${k}" aria-pressed="false"><span class="ed-tool-ic">${glyph(TOOLS[k].icon)}</span><span>${TOOLS[k].label}</span></button>`).join("")}
+      </nav>`;
+    ed.hidden = false;
+    document.body.classList.add("editing");
+    paint();
+    syncHistory();
+    history.replaceState(null, "", "#tools/" + id);
+    requestAnimationFrame(() => {
+      ed.classList.add("open");
+      fit();
+      const from = fromCard && $(".tl-art img", fromCard), to = $("#edCanvas");
+      if (from && to && !reduce.matches) {
+        const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+        to.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "0 0", borderRadius: "18px" },
+          { transform: "none", transformOrigin: "0 0", borderRadius: "14px" }], { duration: 620, easing: EASE });
+      }
+      $$(".ed-tool", ed).forEach((b, k) => !reduce.matches && b.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: 160 + k * 45, easing: SPRING, fill: "backwards" }));
+    });
+  }
+  function closeEditor() {
+    const ed = $("#ed");
+    if (!ed || ed.hidden) return;
+    ed.classList.remove("open");
+    document.body.classList.remove("editing");
+    setTimeout(() => { ed.hidden = true; ed.innerHTML = ""; }, reduce.matches ? 0 : 380);
+    history.replaceState(null, "", "#tools");
+    renderGrid();
   }
 
-  // Build the content panel from the template's fields
-  function renderFields() {
-    const groups = [];
-    for (const f of E.t.fields) {
-      const g = f.group || (f.type === "image" ? "Media" : f.type === "icon" || f.id === "iconStyle" ? "Icon" : "Text");
-      let grp = groups.find((x) => x.name === g);
-      if (!grp) groups.push((grp = { name: g, fields: [] }));
-      grp.fields.push(f);
-    }
-    const order = ["Text", "Media", "Icon", "Colours"];
-    groups.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-    $("#mkPanel").innerHTML = groups.map((g) => `
-      <section class="mk-group"><h3>${g.name}</h3>
-        ${g.name === "Colours" ? `<div class="mk-colours">${g.fields.map(fieldHTML).join("")}</div>` : g.fields.map(fieldHTML).join("")}
-      </section>`).join("");
-  }
-  function fieldHTML(f) {
-    const v = E.v[f.id];
-    const head = `<label class="mk-label" for="mkf-${f.id}">${esc(f.label)}</label>`;
-    switch (f.type) {
-      case "text": return `<div class="mk-field" data-field="${f.id}">${head}<input id="mkf-${f.id}" type="text" value="${esc(v)}" data-input="${f.id}" spellcheck="false"></div>`;
-      case "textarea": return `<div class="mk-field" data-field="${f.id}">${head}<textarea id="mkf-${f.id}" rows="2" data-input="${f.id}" spellcheck="false">${esc(v)}</textarea></div>`;
-      case "color": return `<div class="mk-field mk-color" data-field="${f.id}"><label class="mk-swatch" style="--c:${esc(v)}"><input id="mkf-${f.id}" type="color" value="${esc(v)}" data-input="${f.id}" aria-label="${esc(f.label)}"></label><span>${esc(f.label)}<code>${esc(String(v).toUpperCase())}</code></span></div>`;
-      case "select": return `<div class="mk-field" data-field="${f.id}">${head}<div class="mk-seg seg" data-select="${f.id}" style="--n:${f.options.length};--i:${Math.max(0, f.options.findIndex(([o]) => o === v))}"><span class="thumb"></span>${f.options.map(([o, l]) => `<button data-v="${o}" aria-pressed="${o === v}">${esc(l)}</button>`).join("")}</div></div>`;
-      case "image": return `<div class="mk-field" data-field="${f.id}">${head}
-          <label class="mk-drop${v ? " has" : ""}" data-drop="${f.id}">
-            ${v ? `<img src="${v}" alt="">` : `<span class="mk-drop-ic">${glyph("image")}</span>`}
-            <span class="mk-drop-t">${v ? "Replace image" : "Drop an image or browse"}</span>
-            <input type="file" accept="image/*" data-file="${f.id}" hidden>
-          </label>
-          ${v ? `<button class="mk-link" data-clear="${f.id}">Use the placeholder</button>` : ""}</div>`;
-      case "icon": return `<div class="mk-field" data-field="${f.id}">${head}
-          <div class="mk-iconpick"><input type="search" placeholder="Search ${D.icons.length} icons" data-iconq="${f.id}" aria-label="Search icons">
-          <div class="mk-icons" data-icons="${f.id}">${iconChoices(f.id, "")}</div></div></div>`;
-    }
-    return "";
-  }
-  function iconChoices(fid, q) {
-    q = q.trim().toLowerCase();
-    const style = E.v.iconStyle || "glass";
-    const list = D.icons.filter((i) => !q || i.name.includes(q) || (i.tags || []).some((t) => t.startsWith(q))).slice(0, 40);
-    return list.map((i) => `<button data-pick="${fid}" data-name="${i.name}" aria-pressed="${E.v[fid] === i.name}" title="${i.name}">
-      <img src="${uriOf(GL.render(i, { style, theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" }))}" alt="${i.name}" loading="lazy"></button>`).join("") ||
-      `<p class="mk-none">No icons match “${esc(q)}”.</p>`;
-  }
-
-  // Draw the template into the canvas (inline SVG so clicks can find fields)
   function paint() {
-    const c = $("#mkCanvas");
+    const c = $("#edCanvas");
     if (!c) return;
     c.innerHTML = svgOf(E.t, E.v);
     const svg = $("svg", c);
     svg.removeAttribute("width"); svg.removeAttribute("height");
     c.style.aspectRatio = `${E.t.w} / ${E.t.h}`;
-    placeSel();
+    requestAnimationFrame(placeSel);
   }
+  function fit() {
+    const st = $("#edStage"), c = $("#edCanvas");
+    if (!st || !c) return;
+    const sheet = $("#edSheet"), sh = sheet.classList.contains("open") ? sheet.offsetHeight : 0;
+    const pad = innerWidth < 700 ? 16 : 48;
+    const w = st.clientWidth - pad * 2, h = st.clientHeight - sh - pad * 2;
+    const s = Math.max(0.05, Math.min(w / E.t.w, h / E.t.h));
+    c.style.width = Math.round(E.t.w * s) + "px";
+    st.style.setProperty("--lift", `${-sh / 2}px`);
+    setTimeout(placeSel, 460);
+  }
+  addEventListener("resize", () => { if (E.t && !$("#ed")?.hidden) fit(); });
 
-  function set(id, value, { record = true, repaintField = false } = {}) {
+  /* ---------- State, history, autosave ---------- */
+  function set(id, value, { refreshSheet = false } = {}) {
     if (E.v[id] === value) return;
     E.v[id] = value;
-    if (record) commit();
+    commit();
     paint();
-    if (repaintField) refreshField(id);
-    if (id === "iconStyle") $$("[data-icons]").forEach((el) => { el.innerHTML = iconChoices(el.dataset.icons, $(`[data-iconq="${el.dataset.icons}"]`)?.value || ""); });
+    if (refreshSheet) renderSheet();
     autosave();
   }
-  // collapse rapid typing into one history step
   let commitT = 0;
   function commit() {
+    // undo is available the moment anything changes; the snapshot itself is debounced
+    const u = $('[data-act="undo"]'); if (u) u.disabled = false;
     clearTimeout(commitT);
     commitT = setTimeout(() => {
       const snap = JSON.stringify(E.v);
@@ -505,148 +396,137 @@
       if (E.hist.length > 80) E.hist.shift();
       E.hi = E.hist.length - 1;
       syncHistory();
-    }, 280);
+    }, 260);
   }
   function step(d) {
     clearTimeout(commitT);
     const snap = JSON.stringify(E.v);
     if (snap !== E.hist[E.hi]) { E.hist = E.hist.slice(0, E.hi + 1); E.hist.push(snap); E.hi = E.hist.length - 1; }
     const n = E.hi + d;
-    if (n < 0 || n >= E.hist.length) { nudge(d < 0 ? "undo" : "redo"); return; }
+    if (n < 0 || n >= E.hist.length) { $(`[data-act="${d < 0 ? "undo" : "redo"}"]`)?.animate([{ transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 240 }); return; }
     E.hi = n;
     E.v = JSON.parse(E.hist[n]);
-    renderFields(); paint(); autosave(); syncHistory();
-    if (E.sel) selectField(E.sel, { scroll: false });
+    paint(); renderSheet(); autosave(); syncHistory();
   }
   function syncHistory() {
     const u = $('[data-act="undo"]'), r = $('[data-act="redo"]');
     if (u) u.disabled = E.hi <= 0 && JSON.stringify(E.v) === E.hist[0];
     if (r) r.disabled = E.hi >= E.hist.length - 1;
   }
-  function nudge(act) { $(`[data-act="${act}"]`)?.animate([{ transform: "translateX(0)" }, { transform: "translateX(-3px)" }, { transform: "translateX(3px)" }, { transform: "none" }], { duration: 260 }); }
   function autosave() {
-    const s = $("#mkSaved");
+    const s = $("#edSaved");
     if (s) { s.textContent = "Saving…"; s.classList.add("busy"); }
     clearTimeout(E.saveT);
     E.saveT = setTimeout(() => {
       const ok = store.set(E.t.id, E.v);
       if (s) { s.textContent = ok ? "Saved" : "Too large to autosave"; s.classList.remove("busy"); }
-    }, 500);
-  }
-  function refreshField(id) {
-    const el = $(`[data-field="${id}"]`);
-    const f = E.t.fields.find((x) => x.id === id);
-    if (el && f) { const tmp = document.createElement("div"); tmp.innerHTML = fieldHTML(f); el.replaceWith(tmp.firstElementChild); }
+    }, 450);
   }
 
-  /* ---------- Selection on the canvas ---------- */
-  function boxOf(id) {
-    const els = $$(`#mkCanvas [data-f="${id}"]`);
-    if (!els.length) return null;
-    const st = $("#mkStage").getBoundingClientRect();
-    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
-    for (const el of els) { const q = el.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); }
-    return { left: l - st.left + $("#mkStage").scrollLeft, top: t - st.top + $("#mkStage").scrollTop, width: r - l, height: b - t };
+  /* ---------- Sheets ---------- */
+  function openTool(tool) {
+    const sheet = $("#edSheet");
+    if (E.tool === tool) { closeTool(); return; }
+    E.tool = tool;
+    $$(".ed-tool").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
+    renderSheet();
+    sheet.classList.add("open");
+    if (!reduce.matches) $$(".ed-sheet-in > *", sheet).forEach((el, k) => el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 360, delay: 40 + k * 35, easing: SPRING, fill: "backwards" }));
+    requestAnimationFrame(fit);
   }
-  function place(el, box, label) {
-    if (!box) { el.classList.remove("on"); return; }
-    Object.assign(el.style, { left: box.left - 4 + "px", top: box.top - 4 + "px", width: box.width + 8 + "px", height: box.height + 8 + "px" });
-    el.classList.add("on");
-    if (label != null && el.firstElementChild) el.firstElementChild.textContent = label;
+  function closeTool() {
+    E.tool = null;
+    $$(".ed-tool").forEach((b) => b.setAttribute("aria-pressed", "false"));
+    $("#edSheet")?.classList.remove("open");
+    requestAnimationFrame(fit);
   }
-  const labelOf = (id) => E.t.fields.find((f) => f.id === id)?.label || id;
-  function placeSel() { if (E.sel) place($("#mkSel"), boxOf(E.sel), labelOf(E.sel)); }
-  function selectField(id, { scroll = true } = {}) {
-    E.sel = id;
-    placeSel();
-    $$(".mk-field.on").forEach((x) => x.classList.remove("on"));
-    const fieldEl = $(`[data-field="${id}"]`);
-    if (!fieldEl) return;
-    fieldEl.classList.add("on");
-    if (scroll) {
-      fieldEl.scrollIntoView({ block: "nearest", behavior: reduce.matches ? "auto" : "smooth" });
-      fieldEl.animate([{ boxShadow: "0 0 0 0 var(--mk-acc)" }, { boxShadow: "0 0 0 6px transparent" }], { duration: 700, easing: EASE });
+
+  const swatches = (fid, extra = []) => {
+    const cur = String(E.v[fid] || "").toLowerCase();
+    const list = [...new Set([...extra, ...SWATCHES])];
+    const custom = cur && !list.includes(cur);
+    return `<div class="ed-swatches" data-colour="${fid}">
+      <label class="ed-sw pick" title="Custom colour"><input type="color" value="${esc(cur || "#ffffff")}" data-colour-input="${fid}" aria-label="Custom colour"></label>
+      ${custom ? `<button class="ed-sw" data-c="${cur}" aria-pressed="true" style="--c:${cur}"></button>` : ""}
+      ${list.map((c) => `<button class="ed-sw" data-c="${c}" aria-pressed="${c === cur}" style="--c:${c}" aria-label="${c}"></button>`).join("")}
+    </div>`;
+  };
+  const segOf = (fid, opts, cur) => `<div class="ed-seg" data-seg="${fid}" style="--n:${opts.length};--i:${Math.max(0, opts.findIndex(([o]) => o === cur))}"><span class="ed-seg-thumb"></span>${opts.map(([o, l]) => `<button data-v="${o}" aria-pressed="${o === cur}">${esc(l)}</button>`).join("")}</div>`;
+  const imageTile = (f) => {
+    const v = E.v[f.id];
+    return `<div class="ed-media">
+      <label class="ed-drop${v ? " has" : ""}" data-drop="${f.id}">
+        ${v ? `<img src="${v}" alt="">` : `<span class="ed-drop-ic">${glyph("upload")}</span>`}
+        <span class="ed-drop-t"><b>${esc(f.label)}</b><i>${v ? "Tap to replace" : esc(f.hint || "Tap or drop an image")}</i></span>
+        <input type="file" accept="image/*" data-file="${f.id}" hidden>
+      </label>
+      ${v ? `<button class="ed-round sm" data-clear="${f.id}" aria-label="Remove ${esc(f.label)}">${glyph("trash")}</button>` : ""}
+    </div>`;
+  };
+
+  function renderSheet() {
+    const sheet = $("#edSheet");
+    if (!sheet || !E.tool) return;
+    const fs = E.t.fields.filter((f) => f.tool === E.tool);
+    let html = "";
+    if (E.tool === "export") html = exportHTML();
+    else if (E.tool === "text") {
+      const layers = fs.filter((f) => f.type === "text");
+      if (!layers.some((l) => l.id === E.layer)) E.layer = layers[0]?.id;
+      const id = E.layer;
+      html = `
+        <div class="ed-chips">${layers.map((l) => `<button class="ed-chip" data-layer="${l.id}" aria-pressed="${l.id === id}">${esc(l.label)}</button>`).join("")}</div>
+        <input class="ed-input" type="text" value="${esc(E.v[id])}" data-input="${id}" spellcheck="false" aria-label="${esc(fieldOf(id).label)} text">
+        <div class="ed-row-label">Font</div>
+        <div class="ed-fonts">${FONT_OPTS.map(([fid, l]) => `<button class="ed-font" data-font="${fid}" aria-pressed="${E.v[id + "Font"] === fid}" style="font-family:${esc(FONTS[fid].stack)};font-weight:${FONTS[fid].weight}"><b>Aa</b><span>${l}</span></button>`).join("")}</div>
+        <div class="ed-row-label">Colour</div>
+        ${swatches(id + "Color")}
+        <div class="ed-row-label">Size <output>${E.v[id + "Size"]}%</output></div>
+        <input class="ed-range" type="range" min="50" max="160" step="1" value="${E.v[id + "Size"]}" data-range="${id}Size" style="--p:${((E.v[id + "Size"] - 50) / 110) * 100}%" aria-label="Text size">`;
+    } else if (E.tool === "background") {
+      const type = E.v.bgType;
+      html = segOf("bgType", fieldOf("bgType").options, type);
+      if (type === "gradient") {
+        html += `<div class="ed-row-label">Presets</div><div class="ed-grads">${GRADIENTS.map(([a, b]) => `<button class="ed-grad" data-grad="${a},${b}" aria-pressed="${E.v.bgA === a && E.v.bgB === b}" style="--a:${a};--b:${b}"></button>`).join("")}</div>
+          <div class="ed-row-label">Main</div>${swatches("bgA")}<div class="ed-row-label">Edge</div>${swatches("bgB")}`;
+      } else if (type === "solid") html += `<div class="ed-row-label">Colour</div>${swatches("bgA")}`;
+      else html += imageTile(fieldOf("bgPhoto"));
+    } else if (E.tool === "colours") {
+      html = fs.map((f) => `<div class="ed-row-label">${esc(f.label)}</div>${swatches(f.id)}`).join("");
+    } else if (E.tool === "elements") {
+      html = `<div class="ed-toggles">${fs.map((f) => `<button class="ed-toggle" data-toggle="${f.id}" aria-pressed="${!!E.v[f.id]}"><span class="ed-toggle-ic">${glyph(f.icon)}</span><span>${esc(f.label)}</span><i></i></button>`).join("")}</div>`;
+    } else if (E.tool === "media") {
+      html = fs.map(imageTile).join("");
     }
+    const title = E.tool === "export" ? "Export" : TOOLS[E.tool].label;
+    sheet.innerHTML = `<div class="ed-grab"></div><div class="ed-sheet-h"><b>${title}</b><button class="ed-done" data-act="done">Done</button></div><div class="ed-sheet-in">${html}</div>`;
+    // keep the active swatch / chip in view
+    $$(".ed-swatches, .ed-fonts, .ed-chips, .ed-grads", sheet).forEach((row) => { const on = $('[aria-pressed="true"]', row); if (on) row.scrollLeft = on.offsetLeft - row.clientWidth / 2 + on.offsetWidth / 2; });
   }
-
-  /* ---------- Inline text editing on the canvas ---------- */
-  function inlineEdit(id) {
-    const f = E.t.fields.find((x) => x.id === id);
-    if (!f || (f.type !== "text" && f.type !== "textarea")) return false;
-    const box = boxOf(id);
-    if (!box) return false;
-    const ta = document.createElement("textarea");
-    ta.className = "mk-inline";
-    ta.value = E.v[id];
-    Object.assign(ta.style, { left: box.left - 6 + "px", top: box.top - 6 + "px", width: Math.max(220, box.width + 12) + "px", height: Math.max(48, box.height + 12) + "px" });
-    $("#mkStage").appendChild(ta);
-    ta.focus();
-    ta.select();
-    const done = (keep) => {
-      if (!ta.isConnected) return;
-      if (keep) { set(id, ta.value); refreshField(id); selectField(id, { scroll: false }); }
-      ta.remove();
-    };
-    ta.addEventListener("input", () => { E.v[id] = ta.value; paint(); });
-    ta.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); done(true); }
-      if (e.key === "Enter" && (f.type === "text" || e.metaKey || e.ctrlKey)) { e.preventDefault(); done(true); }
-    });
-    ta.addEventListener("blur", () => done(true));
-    return true;
-  }
-
-  /* ---------- Fit / zoom ---------- */
-  function fit() {
-    const st = $("#mkStage"), c = $("#mkCanvas");
-    if (!st || !c) return;
-    const pad = matchMedia("(max-width: 860px)").matches ? 24 : 64;
-    const w = st.clientWidth - pad * 2, h = st.clientHeight - pad * 2 - 30;
-    const s = Math.min(w / E.t.w, h / E.t.h);
-    c.style.width = Math.max(120, E.t.w * s) + "px";
-    requestAnimationFrame(placeSel);
-  }
-  addEventListener("resize", () => { if (E.t && !$("#mk")?.hidden) fit(); });
 
   /* ---------- Export ---------- */
   const EX = { fmt: "png", size: "4k", transparent: false };
-  function exportSizes() {
-    const long = Math.max(E.t.w, E.t.h), k4 = 3840 / long;
-    return [["1x", "1×", 1], ["2x", "2×", 2], ["4k", "4K", k4]].map(([id, l, s]) => [id, l, s, Math.round(E.t.w * s), Math.round(E.t.h * s)]);
+  const exportSizes = () => {
+    const long = Math.max(E.t.w, E.t.h);
+    return [["1x", "HD", 1920 / long], ["2k", "2K", 2560 / long], ["4k", "4K", 3840 / long]].map(([id, l, s]) => [id, l, s, Math.round(E.t.w * s), Math.round(E.t.h * s)]);
+  };
+  function exportHTML() {
+    const sizes = exportSizes(), cur = sizes.find(([id]) => id === EX.size);
+    return `${segOf("__fmt", [["png", "PNG"], ["svg", "SVG"]], EX.fmt)}
+      <div class="ed-sizes${EX.fmt === "svg" ? " off" : ""}">${sizes.map(([id, l, , w, h]) => `<button data-ex-size="${id}" aria-pressed="${EX.size === id}"><b>${l}</b><span>${w} × ${h}</span></button>`).join("")}</div>
+      <button class="ed-switch" data-ex-transparent aria-pressed="${EX.transparent}"><span>Transparent background</span><i></i></button>
+      <button class="ed-go" data-act="download"><span class="ed-go-t">${glyph("download")}<span>${EX.fmt === "svg" ? "Download SVG" : `Download ${cur[1]} PNG`}</span></span><span class="ed-go-bar"></span></button>
+      <p class="ed-note">${EX.fmt === "svg" ? "Vector, sharp at any size. Text uses the fonts on the viewer's device." : `${cur[3]} × ${cur[4]} px`}</p>`;
   }
-  function renderExport() {
-    const pop = $("#mkPop");
-    const sizes = exportSizes();
-    pop.innerHTML = `<div class="bz-in">
-      <div class="mk-pop-h"><strong>Export</strong><button class="mk-ic sm" data-act="close-export" aria-label="Close">${glyph("close")}</button></div>
-      <div class="mk-label">Format</div>
-      <div class="mk-seg seg" data-ex="fmt" style="--n:2;--i:${EX.fmt === "png" ? 0 : 1}"><span class="thumb"></span><button data-v="png" aria-pressed="${EX.fmt === "png"}">PNG</button><button data-v="svg" aria-pressed="${EX.fmt === "svg"}">SVG</button></div>
-      <div class="mk-label">Size</div>
-      <div class="mk-sizes${EX.fmt === "svg" ? " off" : ""}">${sizes.map(([id, l, , w, h]) => `<button data-ex-size="${id}" aria-pressed="${EX.size === id}"><b>${l}</b><span>${w} × ${h}</span></button>`).join("")}</div>
-      <label class="mk-toggle"><input type="checkbox" data-ex-transparent ${EX.transparent ? "checked" : ""}><span class="mk-sw"></span>Transparent background</label>
-      <button class="mk-go" data-act="download"><span class="mk-go-t">${glyph("download")}<span>Download ${EX.fmt.toUpperCase()}</span></span><span class="mk-go-bar"></span></button>
-      <p class="mk-note">${EX.fmt === "svg" ? "Vector, any size. Icons with blur effects render best in browsers and design tools." : `${sizes.find(([id]) => id === EX.size)[3]} × ${sizes.find(([id]) => id === EX.size)[4]} px PNG`}</p>
-    </div>`;
-  }
-  function openExport() {
-    const pop = $("#mkPop");
-    if (!pop.hidden) { closeExport(); return; }
-    renderExport();
-    pop.hidden = false;
-    pop.animate([{ opacity: 0, transform: "translateY(-8px) scale(.97)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: SPRING });
-  }
-  function closeExport() { const pop = $("#mkPop"); if (pop) pop.hidden = true; }
-  async function download() {
-    const go = $(".mk-go");
-    if (!go || go.classList.contains("busy")) return;
+  async function download(go) {
+    if (go.classList.contains("busy")) return;
     go.classList.add("busy");
-    const name = `${E.t.id}-${EX.fmt === "svg" ? "vector" : EX.size}`;
     try {
       const svg = svgOf(E.t, E.v, { transparent: EX.transparent });
       let blob;
       if (EX.fmt === "svg") blob = new Blob([svg], { type: "image/svg+xml" });
       else {
-        const [, , s] = exportSizes().find(([id]) => id === EX.size);
+        const s = exportSizes().find(([id]) => id === EX.size)[2];
         const img = new Image();
         img.src = uriOf(svg);
         await img.decode();
@@ -657,145 +537,185 @@
         x.drawImage(img, 0, 0, c.width, c.height);
         blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("png"))), "image/png"));
       }
-      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${name}.${EX.fmt}` });
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${E.t.id}-${EX.fmt === "svg" ? "vector" : EX.size}.${EX.fmt}` });
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       go.classList.add("done");
-      $(".mk-go-t span", go).textContent = "Downloaded";
-      setTimeout(() => { go.classList.remove("busy", "done"); const t = $(".mk-go-t span", go); if (t) t.textContent = `Download ${EX.fmt.toUpperCase()}`; }, 1600);
+      $(".ed-go-t > span", go).textContent = "Downloaded";
+      setTimeout(() => { if (E.tool === "export") renderSheet(); }, 1500);
     } catch (err) {
       console.error(err);
       go.classList.remove("busy");
-      $(".mk-go-t span", go).textContent = "Export failed, try again";
+      $(".ed-go-t > span", go).textContent = "Export failed, try again";
     }
+  }
+
+  /* ---------- Canvas selection + inline editing ---------- */
+  function boxOf(id) {
+    const els = $$(`#edCanvas [data-f="${id}"]`);
+    if (!els.length) return null;
+    const st = $("#edStage").getBoundingClientRect();
+    let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+    for (const el of els) { const q = el.getBoundingClientRect(); l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); }
+    return { left: l - st.left, top: t - st.top, width: r - l, height: b - t };
+  }
+  function place(el, box, label) {
+    if (!el) return;
+    if (!box) { el.classList.remove("on"); return; }
+    Object.assign(el.style, { left: box.left - 5 + "px", top: box.top - 5 + "px", width: box.width + 10 + "px", height: box.height + 10 + "px" });
+    el.classList.add("on");
+    if (label != null && el.firstElementChild) el.firstElementChild.textContent = label;
+  }
+  const labelOf = (id) => fieldOf(id)?.label || id;
+  function placeSel() { if (E.t) place($("#edSel"), E.sel ? boxOf(E.sel) : null, E.sel ? labelOf(E.sel) : ""); }
+  function selectEl(id) {
+    const f = fieldOf(id);
+    if (!f) return;
+    E.sel = id;
+    placeSel();
+    if (f.type === "text") E.layer = id;
+    if (f.tool && f.tool !== E.tool) openTool(f.tool);
+    else renderSheet();
+  }
+  function inlineEdit(id) {
+    const f = fieldOf(id);
+    if (!f || f.type !== "text") return;
+    const box = boxOf(id);
+    if (!box) return;
+    const inp = document.createElement("input");
+    inp.className = "ed-inline";
+    inp.value = E.v[id];
+    Object.assign(inp.style, { left: box.left - 8 + "px", top: box.top + box.height / 2 - 26 + "px", width: Math.max(200, box.width + 16) + "px" });
+    $("#edStage").appendChild(inp);
+    inp.focus(); inp.select();
+    const done = () => { if (!inp.isConnected) return; set(id, inp.value, { refreshSheet: true }); inp.remove(); };
+    inp.addEventListener("input", () => { E.v[id] = inp.value; paint(); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(); } });
+    inp.addEventListener("blur", done);
   }
 
   /* ---------- Editor events ---------- */
   view.addEventListener("click", (e) => {
-    if (!E.t || $("#mk").hidden) return;
-    if (e.target.closest(".mk-back")) { closeEditor(); return; }
-    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (!E.t || $("#ed")?.hidden) return;
+    const t = e.target;
+    const act = t.closest("[data-act]")?.dataset.act;
+    if (act === "close") return closeEditor();
     if (act === "undo") return step(-1);
     if (act === "redo") return step(1);
-    if (act === "fit") return fit();
-    if (act === "export") return openExport();
-    if (act === "close-export") return closeExport();
-    if (act === "download") return download();
-    if (act === "reset") {
-      E.v = defaults(E.t); commit(); renderFields(); paint(); autosave();
+    if (act === "export") return openTool("export");
+    if (act === "done") return closeTool();
+    if (act === "download") return download(t.closest("[data-act]"));
+    const tool = t.closest("[data-tool]");
+    if (tool) return openTool(tool.dataset.tool);
+    const layer = t.closest("[data-layer]");
+    if (layer) { E.layer = layer.dataset.layer; E.sel = E.layer; placeSel(); renderSheet(); return; }
+    const font = t.closest("[data-font]");
+    if (font) { set(E.layer + "Font", font.dataset.font, { refreshSheet: true }); return; }
+    const sw = t.closest(".ed-sw[data-c]");
+    if (sw) {
+      set(sw.closest("[data-colour]").dataset.colour, sw.dataset.c);
+      $$(".ed-sw", sw.parentElement).forEach((b) => b.setAttribute("aria-pressed", String(b === sw)));
+      if (!reduce.matches) sw.animate([{ transform: "scale(.8)" }, { transform: "scale(1.12)" }, { transform: "none" }], { duration: 360, easing: SPRING });
       return;
     }
-    const exf = e.target.closest("[data-ex] button");
-    if (exf) { EX.fmt = exf.dataset.v; renderExport(); return; }
-    const exs = e.target.closest("[data-ex-size]");
-    if (exs) { EX.size = exs.dataset.exSize; if (EX.fmt === "svg") EX.fmt = "png"; renderExport(); return; }
-    const sel = e.target.closest("[data-select] button");
-    if (sel) {
-      const id = sel.closest("[data-select]").dataset.select;
-      set(id, sel.dataset.v);
-      const seg = sel.closest("[data-select]"), btns = $$("button", seg);
-      seg.style.setProperty("--i", btns.indexOf(sel));
-      btns.forEach((b) => b.setAttribute("aria-pressed", b === sel));
-      selectField(id, { scroll: false });
+    const grad = t.closest("[data-grad]");
+    if (grad) { const [a, b] = grad.dataset.grad.split(","); E.v.bgA = a; set("bgB", b, { refreshSheet: true }); return; }
+    const seg = t.closest("[data-seg] button");
+    if (seg) {
+      const key = seg.closest("[data-seg]").dataset.seg;
+      if (key === "__fmt") { EX.fmt = seg.dataset.v; renderSheet(); return; }
+      set(key, seg.dataset.v, { refreshSheet: true });
       return;
     }
-    const pick = e.target.closest("[data-pick]");
-    if (pick) {
-      set(pick.dataset.pick, pick.dataset.name);
-      $$(`[data-pick="${pick.dataset.pick}"]`).forEach((b) => b.setAttribute("aria-pressed", b === pick));
-      pick.animate([{ transform: "scale(.85)" }, { transform: "scale(1.08)" }, { transform: "none" }], { duration: 380, easing: SPRING });
-      selectField(pick.dataset.pick, { scroll: false });
+    const tog = t.closest("[data-toggle]");
+    if (tog) {
+      const id = tog.dataset.toggle;
+      set(id, !E.v[id]);
+      tog.setAttribute("aria-pressed", String(!!E.v[id]));
+      if (!reduce.matches) $(".ed-toggle-ic", tog).animate([{ transform: "scale(.8) rotate(-8deg)" }, { transform: "none" }], { duration: 380, easing: SPRING });
       return;
     }
-    const clr = e.target.closest("[data-clear]");
-    if (clr) { set(clr.dataset.clear, "", { repaintField: true }); return; }
-    // click on the canvas selects the field under the pointer
-    const hit = e.target.closest("#mkCanvas [data-f]");
-    if (hit) { selectField(hit.dataset.f); return; }
-    if (e.target.closest("#mkStage") && !e.target.closest(".mk-inline")) { E.sel = null; $("#mkSel").classList.remove("on"); }
-    if (!e.target.closest("#mkPop") && !e.target.closest('[data-act="export"]')) closeExport();
+    const exs = t.closest("[data-ex-size]");
+    if (exs) { EX.size = exs.dataset.exSize; EX.fmt = "png"; renderSheet(); return; }
+    if (t.closest("[data-ex-transparent]")) { EX.transparent = !EX.transparent; renderSheet(); return; }
+    const clr = t.closest("[data-clear]");
+    if (clr) { set(clr.dataset.clear, "", { refreshSheet: true }); return; }
+    // canvas: tap an element to edit it
+    const hit = t.closest("#edCanvas [data-f]");
+    if (hit) { selectEl(hit.dataset.f); return; }
+    if (t.closest("#edStage") && !t.closest(".ed-inline")) { E.sel = null; placeSel(); if (E.tool) closeTool(); }
   });
-  view.addEventListener("dblclick", (e) => {
-    const hit = e.target.closest("#mkCanvas [data-f]");
-    if (hit) inlineEdit(hit.dataset.f);
-  });
+  view.addEventListener("dblclick", (e) => { const hit = e.target.closest("#edCanvas [data-f]"); if (hit) inlineEdit(hit.dataset.f); });
   view.addEventListener("pointermove", (e) => {
-    const hov = $("#mkHover");
-    if (!hov) return;
-    const hit = e.target.closest?.("#mkCanvas [data-f]");
+    const hov = $("#edHover");
+    if (!hov || e.pointerType !== "mouse") return;
+    const hit = e.target.closest?.("#edCanvas [data-f]");
     place(hov, hit && hit.dataset.f !== E.sel ? boxOf(hit.dataset.f) : null);
   });
   view.addEventListener("input", (e) => {
     const t = e.target;
-    if (t.matches("[data-input]")) {
-      const id = t.dataset.input;
-      set(id, t.value);
-      if (t.type === "color") {
-        const sw = t.closest(".mk-swatch"); sw.style.setProperty("--c", t.value);
-        const code = $("code", t.closest(".mk-field")); if (code) code.textContent = t.value.toUpperCase();
-      }
-      selectField(id, { scroll: false });
+    if (t.matches("[data-input]")) { E.v[t.dataset.input] = t.value; paint(); commit(); autosave(); return; }
+    if (t.matches("[data-colour-input]")) {
+      const id = t.dataset.colourInput;
+      E.v[id] = t.value; paint(); commit(); autosave();
+      return;
     }
-    if (t.matches("[data-iconq]")) $(`[data-icons="${t.dataset.iconq}"]`).innerHTML = iconChoices(t.dataset.iconq, t.value);
-    if (t.matches("[data-ex-transparent]")) EX.transparent = t.checked;
+    if (t.matches("[data-range]")) {
+      const id = t.dataset.range;
+      E.v[id] = +t.value; paint(); commit(); autosave();
+      t.style.setProperty("--p", ((t.value - t.min) / (t.max - t.min)) * 100 + "%");
+      const out = t.previousElementSibling?.querySelector("output"); if (out) out.textContent = t.value + "%";
+    }
   });
-  view.addEventListener("focusin", (e) => { const f = e.target.closest?.("[data-field]"); if (f && E.t) selectField(f.dataset.field, { scroll: false }); });
-  // images: browse or drop
+  view.addEventListener("change", (e) => {
+    if (e.target.matches("[data-colour-input]")) renderSheet();
+    if (e.target.matches("[data-file]")) readImage(e.target.dataset.file, e.target.files[0]);
+  });
   function readImage(id, file) {
     if (!file || !file.type.startsWith("image/")) return;
     const r = new FileReader();
-    r.onload = () => { set(id, r.result, { repaintField: true }); selectField(id, { scroll: false }); };
+    r.onload = () => { if (id === "bgPhoto") E.v.bgType = "photo"; set(id, r.result, { refreshSheet: true }); };
     r.readAsDataURL(file);
   }
-  view.addEventListener("change", (e) => { if (e.target.matches("[data-file]")) readImage(e.target.dataset.file, e.target.files[0]); });
-  view.addEventListener("dragover", (e) => {
-    const d = e.target.closest?.("[data-drop]");
-    if (d || e.target.closest?.("#mkStage")) { e.preventDefault(); d?.classList.add("over"); }
-  });
+  view.addEventListener("dragover", (e) => { if (e.target.closest?.("[data-drop], #edStage")) { e.preventDefault(); e.target.closest("[data-drop]")?.classList.add("over"); } });
   view.addEventListener("dragleave", (e) => e.target.closest?.("[data-drop]")?.classList.remove("over"));
   view.addEventListener("drop", (e) => {
     const d = e.target.closest?.("[data-drop]");
-    // dropping on the canvas fills the image slot under the pointer, or the first one
-    const hit = e.target.closest?.("#mkCanvas [data-f]");
-    const imgField = (id) => E.t.fields.find((f) => f.id === id && f.type === "image");
-    const target = d?.dataset.drop || (hit && imgField(hit.dataset.f) && hit.dataset.f) || E.t?.fields.find((f) => f.type === "image")?.id;
-    if (!target || !(d || e.target.closest?.("#mkStage"))) return;
+    const onStage = e.target.closest?.("#edStage");
+    if (!d && !onStage) return;
     e.preventDefault();
     d?.classList.remove("over");
+    const hit = e.target.closest?.("#edCanvas [data-f]");
+    const isImg = (id) => fieldOf(id)?.type === "image";
+    // dropping on the canvas: onto an image slot fills it, anywhere else becomes the background photo
+    const target = d?.dataset.drop || (hit && isImg(hit.dataset.f) ? hit.dataset.f : hit?.dataset.f === "logo" ? "logo" : "bgPhoto");
     readImage(target, e.dataTransfer.files[0]);
   });
 
   /* ---------- Keyboard ---------- */
   document.addEventListener("keydown", (e) => {
-    if (!open) return;
+    if (window.GLSections?.current() !== "tools") return;
     const mod = e.metaKey || e.ctrlKey, typing = !!e.target.matches?.("input, textarea");
-    const editing = E.t && !$("#mk").hidden;
-    // Only swallow keys the icon library would otherwise act on; everything else reaches its target
+    const editing = E.t && !$("#ed")?.hidden;
     if (e.key === "Escape") {
       e.stopImmediatePropagation();
-      const inline = e.target.closest?.(".mk-inline");
-      if (inline) inline.blur();                       // commits the inline edit
-      else if (editing && !$("#mkPop").hidden) closeExport();
+      if (e.target.closest?.(".ed-inline")) return;
+      if (editing && E.tool) closeTool();
       else if (editing) closeEditor();
-      else setView(false);
+      else GLSections.show("icons");
       return;
     }
     if ((mod && e.key.toLowerCase() === "k") || (!typing && e.key === "/")) { e.stopImmediatePropagation(); return; }
     if (!editing) return;
     if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); e.stopImmediatePropagation(); step(e.shiftKey ? 1 : -1); return; }
-    if (mod && e.key.toLowerCase() === "e") { e.preventDefault(); e.stopImmediatePropagation(); openExport(); return; }
-    if (!typing && !mod && e.key === "0") fit();
+    if (mod && e.key.toLowerCase() === "e") { e.preventDefault(); e.stopImmediatePropagation(); openTool("export"); }
   }, true);
 
-  /* ---------- Boot ---------- */
-  const h = decodeURIComponent(location.hash.slice(1));
-  if (h === "tools" || h.startsWith("tools/")) {
-    setView(true, { push: false });
-    const id = h.split("/")[1];
-    if (TPL[id]) openEditor(id);
-  } else {
-    view.inert = true;
-    view.setAttribute("aria-hidden", "true");
-  }
-  window.GlossLineTools = { TEMPLATES, open: () => setView(true), close: () => setView(false) };
+  window.GLSections.register("tools", {
+    el: view,
+    onShow: () => { if (!built) build(); },
+    onHide: () => { if (E.t && !$("#ed")?.hidden) closeEditor(); },
+    onHash: (rest) => { if (TPL[rest[0]]) openEditor(rest[0]); },
+  });
+  window.GlossLineTools = { TEMPLATES };
 })();

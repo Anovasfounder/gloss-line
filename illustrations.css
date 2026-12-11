@@ -1,0 +1,81 @@
+/* GlossLine Illustrations · metal illustrations section. Reuses the gx-* layout from graphics.css. */
+.il-chrome {
+  background: linear-gradient(100deg, #8e97a3 0%, #ffffff 18%, #2c3239 34%, #c9d1da 48%, #f5f8fb 60%, #e0a83a 76%, #fff1ba 86%, #a58bff 100%) !important;
+  background-size: 220% 100% !important;
+  -webkit-background-clip: text !important; background-clip: text !important;
+  animation: ilShine 7s ease-in-out infinite alternate !important;
+}
+@media (prefers-color-scheme: light) {
+  .il-chrome { background-image: linear-gradient(100deg, #2c3239 0%, #8e97a3 16%, #1a1d22 32%, #6b7480 46%, #b8860b 64%, #5b3507 78%, #6b50d1 100%) !important; }
+}
+@keyframes ilShine { to { background-position: 100% 0; } }
+
+/* background swatches */
+.il-bgs { display: flex; gap: 6px; padding: 3px; }
+.il-bgs.wide { flex-wrap: wrap; gap: 8px; }
+.il-bg {
+  flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.35), 0 2px 6px -2px rgba(0, 0, 0, 0.3);
+  transition: transform 0.3s var(--spring), box-shadow 0.25s;
+}
+.il-bgs.wide .il-bg { width: 38px; height: 38px; border-radius: 12px; }
+.il-bg[data-bg="none"], .il-bg[data-lbbg="none"] { background-color: #fff !important; }
+.il-bg:hover { transform: scale(1.1); }
+.il-bg[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
+
+/* categories */
+.il-cats { max-width: 1200px; margin: -8px auto 18px; display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.il-cats button {
+  height: 32px; padding: 0 14px; border: 0; border-radius: 999px;
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink-3);
+  background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--hair-2);
+  transition: color 0.25s, background 0.3s, transform 0.3s var(--spring);
+}
+.il-cats button:hover { color: var(--ink); }
+.il-cats button:active { transform: scale(0.95); }
+.il-cats button[aria-selected="true"] { color: var(--on-primary); background: var(--ink-gloss); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); }
+@media (prefers-color-scheme: dark) { .il-cats button[aria-selected="true"] { color: #0a0a0c; background: linear-gradient(180deg, #fff, #e4e4ea); } }
+
+/* cards: tilt toward the pointer, with a moving sheen */
+.il-art {
+  --rx: 0deg; --ry: 0deg; --mx: 30%; --my: 20%;
+  transform: perspective(700px) rotateX(var(--rx)) rotateY(var(--ry));
+  transition: transform 0.6s var(--ease), box-shadow 0.4s;
+  will-change: transform;
+}
+.il-card:hover .il-art { transition: transform 0.12s linear, box-shadow 0.4s; box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.55); }
+.il-card:hover .il-art img { transform: scale(1.04); filter: none; }
+.il-sheen {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 45%);
+  mix-blend-mode: soft-light; transition: opacity 0.4s;
+}
+.il-card:hover .il-sheen { opacity: 1; }
+.gx-meta b em, .gx-lb-h h2 em { font-style: normal; font-weight: 500; color: var(--ink-3); margin-left: 4px; font-size: 0.86em; }
+
+/* lightbox stage: the live SVG, lit by the pointer */
+.il-lb-art { cursor: crosshair; }
+.il-stage { width: 100%; height: 100%; transition: transform 0.5s var(--ease); transform-style: preserve-3d; }
+.il-lb-art.lit .il-stage { transition: transform 0.15s linear; }
+.il-stage svg { display: block; width: 100%; height: 100%; }
+.il-hint {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+  padding: 6px 12px; border-radius: 999px; pointer-events: none;
+  font-size: 12px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, 0.42);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: opacity 0.5s;
+}
+.il-lb-art.lit .il-hint { opacity: 0; }
+.il-depth-l { display: flex; justify-content: space-between; }
+.il-depth-l output { letter-spacing: 0; text-transform: none; color: var(--ink); font-weight: 650; }
+.il-range { display: block; align-self: stretch; width: 100%; min-width: 0; height: 30px; margin: 0; accent-color: var(--ink); background: none; }
+.il-range:disabled { opacity: 0.35; }
+
+@media (max-width: 860px) {
+  .il-bar .gx-seg button { padding: 0 10px; }
+  .il-cats { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 0 2px; }
+  .il-cats::-webkit-scrollbar { display: none; }
+  .il-cats button { flex: none; }
+  .il-lb-art { aspect-ratio: 1; max-height: 46vh; }
+}
+@media (prefers-reduced-motion: reduce) { .il-chrome { animation: none !important; } .il-art { transform: none !important; } }

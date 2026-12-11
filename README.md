@@ -1,6 +1,6 @@
 # GlossLine Icons
 
-A one-screen library of 300 GlossLine icons (200 hand-drawn, 100 brand logos) in six presets: Glass, Line, Metal, 3D, Glow and Pixel, plus a Tools section with a mockup studio. No build step and no dependencies.
+A one-screen library of 300 GlossLine icons (200 hand-drawn, 100 brand logos) in six presets: Glass, Line, Metal, 3D, Glow and Pixel, plus three more sections: Graphics (50 abstract graphics), Illustrations (50 metal illustrations from Japanese culture) and Tools (a mockup studio). No build step and no dependencies.
 
 The home screen shows the presets. Pick one to see its folders, then open a folder to browse every icon in that preset.
 
@@ -22,6 +22,9 @@ Then open http://localhost:4173.
 | `glossline.js` | The preset renderers. Glass is a 1:1 JS port of `glyph.py`; Metal, 3D, Glow and Pixel derive from the same spec |
 | `app.js` | Interface: folders, search, sheet, exports |
 | `styles.css` | Design tokens and components |
+| `nav.js` | The Icons / Graphics / Illustrations / Tools switch and section deep links |
+| `graphics.js`, `graphics.css` | Graphics section: 50 abstract graphics, four looks, PNG up to 4K and SVG |
+| `illustrations.js`, `illustrations.css` | Illustrations section: 50 metal illustrations in 2.5D, five finishes, four angles, PNG up to 4K and SVG |
 | `tools.js`, `tools.css` | Tools section: the mockup studio (templates, editor, PNG/SVG export up to 4K) |
 | `tools/sheet.html` | Contact sheet: icons × presets on light and dark (`?icons=home,chat`) |
 | `tools/brands.js`, `tools/append-brands.js` | Generate brand-logo specs from Simple Icons (dev-only, see the file header) |
@@ -53,11 +56,25 @@ Every preset, theme, colour and export is generated from the spec, so a new icon
 
 The Brands folder holds 100 social app and tool logos. Each one is an app tile with the logo as its front pane, so it renders in every preset. Inside Brands there is a seventh preset, **Original**: the logo as the brand draws it, in black & white or its official colour (pick **Brand colour** in the colour row; in other presets it tints the tile). Logo paths come from [Simple Icons](https://simpleicons.org) (CC0); the logos are trademarks of their owners.
 
+## Graphics: abstract graphics
+
+The **Graphics** switch at the top left opens 50 abstract graphics, each a shape with a meaning (Bolt: energy, Summit: growth, Shield: trust…), lit from one sharp edge and fading into the dark. Pick a look (**Glass**, **Grainy**, **Gradient**, **Pixel**), a palette (12 curated gradients, or Auto for each graphic's own) and a background (tile, full bleed or transparent), then export PNG at 1K, 2K or 4K, or SVG. `#graphics/<id>` opens one graphic.
+
+A graphic in `graphics.js` is `{ id, name, meaning, pal, light, parts }` on the 128 grid: `parts` are filled paths `{ d }` or round strokes `{ d, w }`; `light` is `[x1, y1, x2, y2]` (bright edge to fade) or `[cx, cy, r]` for light from a centre. Shapes may bleed past the tile; the tile clips them.
+
+
+## Illustrations: metal Japan in 2.5D
+
+The **Illustrations** switch opens 50 illustrations from Japanese culture: blades and armour (katana, kunai, shuriken, tsuba, kabuto), shrine and temple (torii, pagoda, stone lantern, chōchin, daruma, kitsune mask…), neon and street (LED tiles, a ramen sign, a countdown display, walk signal, rail crossing, vending machine, gacha, shinkansen…), craft (sensu, tetsubin, soroban, hanko, paper crane, taiko…), food (ramen, bento, sushi, dango, onigiri) and nature (Fuji, seigaiha, sakura, koi, ginkgo).
+
+Every piece is drawn in real depth: each part is extruded toward the viewer at a set angle, so it reads as 3D while staying a vector. Pick a **finish** (**Chrome**, **Gold**, **Holo** are lit metal with a specular bevel light; **Voxel** rebuilds the piece from cubes; **Halftone** prints it in dots with a pink accent), an **angle** (Flat, Left, Right, Top), a depth and a background, then export PNG at 1K, 2K or 4K, or SVG. In the large view the light follows the pointer and the export keeps the light where you left it. `#illustrations/<id>` opens one piece.
+
+An illustration in `illustrations.js` is `{ id, name, jp, meaning, cat, rot?, parts }` on a 256 grid. Each part is `{ d, m, z, at }`: a path, a material (`m` main metal, `s` second metal, `a` lacquer accent, `d` dark, `w` pearl, `e` enamel, `g` lit LED or neon, `u` unlit LED, with `c` for the colour), its depth `z` and where its back sits (`at`). Parts are drawn back to front; `w` makes a part a stroke, `eo` cuts holes, `dir: "h"` turns the metal bands for round things, and `x`, `y`, `r`, `k`, `o`, `fx` move, rotate, scale and mirror it.
 ## Tools: mockup studio
 
-The **Tools** switch at the top left opens the mockup studio (`#tools`, or `#tools/<template-id>` for one template). Pick a template, edit every field from the panel or click an element on the canvas (double-click text to type on it), then export PNG at 1×, 2× or 4K, or SVG, optionally with a transparent background. Edits autosave per template in the browser; ⌘Z / ⇧⌘Z undo and redo, ⌘E opens export.
+The **Tools** switch opens the mockup studio (`#tools`, or `#tools/showreel`). The editor works like a phone editing app: the canvas in the middle, a dock of tools at the bottom (Text, Background, Colours, Elements, Media), and each tool opens a sheet with swatch carousels, font chips, sliders and toggles. Tap anything on the canvas to edit it, double-click text to type on it, then **Export** PNG (HD, 2K, 4K) or SVG, optionally with a transparent background. Edits autosave per template; ⌘Z / ⇧⌘Z undo and redo, ⌘E exports.
 
-A template in `tools.js` is `{ id, name, cat, w, h, tag, fields, render(values, { transparent }) }`. Field types: `text`, `textarea`, `color`, `image`, `icon`, `select`. `render` returns SVG markup; give every element a field controls `data-f="<field id>"` so it is clickable on the canvas, and skip the background when `transparent` is set. The eight current templates are samples to be replaced by the real mockups.
+A template in `tools.js` is `{ id, name, w, h, tools, fields, render(values, { transparent }) }`. Each field names the dock `tool` that edits it; types are `text` (with `<id>Font`, `<id>Color`, `<id>Size` companions), `color`, `select`, `toggle` and `image`. `render` returns SVG; give each element a field controls `data-f="<field id>"`, and skip the background when `transparent` is set. Text uses system fonts so exports match on the same machine.
 
 ## Add a preset
 
