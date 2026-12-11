@@ -42,6 +42,44 @@
     if (b) show(b.dataset.nav);
   });
 
+  /* Shared thumbnail rasterizer. A card showing a live SVG full of filters is re-filtered on every
+     hover and scroll; the same SVG drawn once into a bitmap paints for free. Jobs run one at a time,
+     and a job whose card no longer wants it (the look changed) is skipped. */
+  const bitmaps = new Map();
+  let chain = Promise.resolve();
+  const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  function draw(make, px, smooth) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement("canvas");
+        c.width = c.height = px;
+        const x = c.getContext("2d");
+        x.imageSmoothingEnabled = smooth;
+        x.drawImage(img, 0, 0, px, px);
+        res(c.toDataURL("image/webp", 0.9));
+      };
+      img.onerror = () => rej(new Error("svg"));
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(make());
+    });
+  }
+  function bitmap(key, make, { px = 400, alive = () => true, smooth = true } = {}) {
+    const hit = bitmaps.get(key);
+    if (hit) { hit.alive.push(alive); return hit.job; }
+    const entry = { alive: [alive] };
+    entry.job = chain = chain
+      .then(() => new Promise((r) => setTimeout(r)))
+      .then(() => {
+        // skip work nobody needs any more (the look changed before this job's turn)
+        if (!entry.alive.some((f) => f())) { bitmaps.delete(key); return null; }
+        return within(draw(make, px, smooth), 8000);
+      })
+      .catch(() => { bitmaps.delete(key); return null; });
+    bitmaps.set(key, entry);
+    return entry.job;
+  }
+  window.GLRaster = { bitmap };
+
   window.GLSections = {
     register(id, api) {
       views[id] = api;

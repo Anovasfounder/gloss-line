@@ -295,13 +295,28 @@
   const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("gl.gfx." + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("gl.gfx." + k, JSON.stringify(v)); } catch {} } };
   const st = { style: store.get("style", "glass"), pal: store.get("pal", "auto"), bg: store.get("bg", "tile"), q: "", sel: null, fmt: "png", size: 4096 };
   const uri = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  const cache = new Map();
-  const thumb = (g) => {
-    const k = `${g.id}|${st.style}|${st.pal}|${st.bg}`;
-    if (!cache.has(k)) cache.set(k, uri(render(g, { style: st.style, pal: st.pal === "auto" ? g.pal : st.pal, bg: st.bg, size: 320 })));
-    return cache.get(k);
-  };
   const palOf = (g) => (st.pal === "auto" ? g.pal : st.pal);
+  // cards show a bitmap made once per look, loaded as they scroll into view
+  const keyOf = (g) => `gx|${g.id}|${st.style}|${palOf(g)}|${st.bg}`;
+  function loadCard(card) {
+    const g = GRAPHICS.find((x) => x.id === card.dataset.g), k = keyOf(g);
+    if (card.dataset.have === k) return;
+    card.dataset.want = k;
+    const look = { style: st.style, pal: palOf(g), bg: st.bg, size: 400 };
+    GLRaster.bitmap(k, () => render(g, look), { alive: () => card.isConnected && card.dataset.want === k, smooth: look.style !== "pixel" }).then((url) => {
+      if (!url || card.dataset.want !== k) return;
+      const img = $("img", card);
+      img.src = url;
+      card.dataset.have = k;
+    });
+  }
+  let io;
+  const near = new Set(); // cards in or near the viewport
+  // the big view keeps its own look for each graphic: editing one never touches the grid or the others
+  let lb = null;
+  const itemKey = (id) => "item." + id;
+  const lbFor = (id) => { const g = GRAPHICS.find((x) => x.id === id); return Object.assign({ style: st.style, pal: palOf(g), bg: st.bg }, store.get(itemKey(id), null) || {}); };
+  const saveLb = () => store.set(itemKey(st.sel), lb);
   const glyph = (ps) => `<svg class="g" viewBox="0 0 128 128" aria-hidden="true">${ps.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
   const G = { search: ["M20 56A36 36 0 1 0 92 56A36 36 0 1 0 20 56Z", "M83 83L108 108"], download: ["M64 18V80", "M38 56L64 82L90 56", "M24 108H104"], close: ["M36 36L92 92", "M92 36L36 92"] };
 
@@ -310,9 +325,12 @@
     built = true;
     view.innerHTML = `
       <div class="gx-scroll">
-        <header class="gx-head">
-          <h1 class="gx-title">Abstract <span>graphics</span></h1>
-          <p class="gx-sub">${GRAPHICS.length} shapes with a meaning, lit from one sharp edge. Pick a look and a palette, then export PNG up to 4K or SVG.</p>
+        <header class="sec-head">
+          <div class="eyebrow bz rise" style="--d:0"><span class="bz-in"><span class="eyebrow-mark"></span><span>Graphics</span><span class="eyebrow-sep"></span><span class="eyebrow-dim">${GRAPHICS.length} shapes</span></span></div>
+          <h1 class="headline rise" style="--d:1">
+            <span class="h-main">Shapes with <span class="h-chip" aria-hidden="true"><img alt="" src="${uri(render(GRAPHICS.find((g) => g.id === "bolt") || GRAPHICS[0], { style: "glass", pal: "ember", bg: "none", size: 160 }))}"></span> meaning.</span>
+            <span class="h-sub">Four looks, one sharp light.</span>
+          </h1>
         </header>
         <div class="gx-bar">
           <div class="seg gx-seg" data-gx="style" role="radiogroup" aria-label="Look"><span class="thumb"></span>${STYLES.map((s) => `<button data-v="${s.id}">${s.label}</button>`).join("")}</div>
@@ -327,6 +345,7 @@
         <p class="gx-empty" id="gxEmpty" hidden>No graphic matches that. Try “growth”, “fast” or “love”.</p>
       </div>
       <div class="gx-lb" id="gxLb" hidden></div>`;
+    io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { near.add(e.target); loadCard(e.target); } else near.delete(e.target); }), { root: $(".gx-scroll", view), rootMargin: "600px 0px" });
     sync();
     renderGrid(true);
   }
@@ -339,11 +358,12 @@
     const items = list();
     $("#gxGrid").innerHTML = items.map((g, k) => `
       <button class="gx-card${animate ? " rise" : ""}" role="listitem" data-g="${g.id}" style="--d:${Math.min(k, 20)}">
-        <span class="gx-art"><img src="${thumb(g)}" alt="" draggable="false" loading="lazy"></span>
+        <span class="gx-art"><img alt="" draggable="false" onload="this.classList.add('on')"></span>
         <span class="gx-meta"><b>${esc(g.name)}</b><i>${esc(g.meaning)}</i></span>
       </button>`).join("");
     $("#gxEmpty").hidden = items.length > 0;
     view.dataset.look = st.style;
+    $$(".gx-card", view).forEach((c) => io.observe(c));
   }
   function sync() {
     for (const key of ["style", "bg"]) {
@@ -360,25 +380,21 @@
     st[key] = v;
     store.set(key, v);
     sync();
-    // swap images in place with a soft crossfade
-    $$(".gx-card", view).forEach((c, k) => {
-      const img = $("img", c);
-      img.src = thumb(GRAPHICS.find((g) => g.id === c.dataset.g));
-      if (!reduce.matches) img.animate([{ opacity: 0.35, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: Math.min(k, 24) * 12, easing: SPRING, fill: "backwards" });
-    });
+    // re-observe: visible cards reload now, the rest when they scroll into view
     view.dataset.look = st.style;
-    if (st.sel) renderLightbox();
+    near.forEach((c) => c.isConnected ? loadCard(c) : near.delete(c));
   }
 
   /* ---------- Lightbox: big preview + export ---------- */
   const SIZES = [[1024, "1K"], [2048, "2K"], [4096, "4K"]];
   function openLightbox(id, from) {
     st.sel = id;
-    const lb = $("#gxLb");
-    lb.hidden = false;
+    lb = lbFor(id);
+    const box = $("#gxLb");
+    box.hidden = false;
     renderLightbox();
-    requestAnimationFrame(() => lb.classList.add("open"));
-    const img = from && $("img", from), to = $(".gx-lb-art img", lb);
+    requestAnimationFrame(() => box.classList.add("open"));
+    const img = from && $("img", from), to = $(".gx-lb-art img", box);
     if (img && to && !reduce.matches) {
       const a = img.getBoundingClientRect(), b = to.getBoundingClientRect();
       to.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: 560, easing: EASE });
@@ -386,28 +402,28 @@
     history.replaceState(null, "", "#graphics/" + id);
   }
   function closeLightbox() {
-    const lb = $("#gxLb");
-    if (!lb || lb.hidden) return;
-    lb.classList.remove("open");
+    const box = $("#gxLb");
+    if (!box || box.hidden) return;
+    box.classList.remove("open");
     st.sel = null;
-    setTimeout(() => { if (!st.sel) lb.hidden = true; }, reduce.matches ? 0 : 320);
+    setTimeout(() => { if (!st.sel) box.hidden = true; }, reduce.matches ? 0 : 320);
     history.replaceState(null, "", "#graphics");
   }
   function renderLightbox() {
     const g = GRAPHICS.find((x) => x.id === st.sel);
     if (!g) return;
-    const lb = $("#gxLb");
+    const box = $("#gxLb");
     const idx = GRAPHICS.indexOf(g);
-    lb.innerHTML = `
+    box.innerHTML = `
       <div class="gx-lb-scrim" data-close></div>
       <div class="gx-lb-card bz" role="dialog" aria-label="${esc(g.name)}"><div class="bz-in">
-        <div class="gx-lb-art ${st.bg === "none" ? "clear" : ""}" data-look="${st.style}"><img src="${uri(render(g, { style: st.style, pal: palOf(g), bg: st.bg, size: 1024 }))}" alt="${esc(g.name)}"></div>
+        <div class="gx-lb-art ${lb.bg === "none" ? "clear" : ""}" data-look="${lb.style}"><img src="${uri(render(g, { style: lb.style, pal: lb.pal, bg: lb.bg, size: 1024 }))}" alt="${esc(g.name)}"></div>
         <div class="gx-lb-side">
-          <div class="gx-lb-h"><div><h2>${esc(g.name)}</h2><p>${esc(g.meaning)}</p></div><button class="gx-x" data-close aria-label="Close">${glyph(G.close)}</button></div>
+          <div class="gx-lb-h"><div><h2>${esc(g.name)}</h2><p>${esc(g.meaning)}${store.get(itemKey(g.id), null) ? ` · <button class="gx-reset" data-act="reset">Reset look</button>` : ""}</p></div><button class="gx-x" data-close aria-label="Close">${glyph(G.close)}</button></div>
           <div class="gx-label">Look</div>
           <div class="seg gx-seg full" data-lb="style"><span class="thumb"></span>${STYLES.map((s) => `<button data-v="${s.id}">${s.label}</button>`).join("")}</div>
           <div class="gx-label">Palette</div>
-          <div class="gx-pals wrap">${PALETTES.map((p) => `<button class="gx-pal" data-lbpal="${p.id}" aria-pressed="${palOf(g) === p.id}" title="${p.label}" style="--a:${p.c[0]};--b:${p.c[1]};--c:${p.c[2]};--d:${p.c[3]}"></button>`).join("")}</div>
+          <div class="gx-pals wrap">${PALETTES.map((p) => `<button class="gx-pal" data-lbpal="${p.id}" aria-pressed="${lb.pal === p.id}" title="${p.label}" style="--a:${p.c[0]};--b:${p.c[1]};--c:${p.c[2]};--d:${p.c[3]}"></button>`).join("")}</div>
           <div class="gx-label">Background</div>
           <div class="seg gx-seg full" data-lb="bg"><span class="thumb"></span><button data-v="tile">Tile</button><button data-v="full">Full</button><button data-v="none">Transparent</button></div>
           <div class="gx-label">Export</div>
@@ -417,8 +433,8 @@
           <div class="gx-nav"><button data-step="-1" ${idx ? "" : "disabled"}>← ${esc(GRAPHICS[idx - 1]?.name || "")}</button><button data-step="1" ${idx < GRAPHICS.length - 1 ? "" : "disabled"}>${esc(GRAPHICS[idx + 1]?.name || "")} →</button></div>
         </div>
       </div></div>`;
-    const vals = { style: st.style, bg: st.bg, fmt: st.fmt };
-    $$("[data-lb]", lb).forEach((seg) => {
+    const vals = { style: lb.style, bg: lb.bg, fmt: st.fmt };
+    $$("[data-lb]", box).forEach((seg) => {
       const btns = $$("button", seg), i = btns.findIndex((b) => b.dataset.v === vals[seg.dataset.lb]);
       seg.style.setProperty("--n", btns.length); seg.style.setProperty("--i", Math.max(0, i));
       btns.forEach((b, k) => b.setAttribute("aria-checked", k === i));
@@ -428,18 +444,18 @@
     const g = GRAPHICS.find((x) => x.id === st.sel);
     if (!g || btn.classList.contains("busy")) return;
     btn.classList.add("busy");
-    const name = `${g.id}-${st.style}-${palOf(g)}`;
+    const name = `${g.id}-${lb.style}-${lb.pal}`;
     try {
       let blob;
-      if (st.fmt === "svg") blob = new Blob([render(g, { style: st.style, pal: palOf(g), bg: st.bg, size: 1024 })], { type: "image/svg+xml" });
+      if (st.fmt === "svg") blob = new Blob([render(g, { style: lb.style, pal: lb.pal, bg: lb.bg, size: 1024 })], { type: "image/svg+xml" });
       else {
         const img = new Image();
-        img.src = uri(render(g, { style: st.style, pal: palOf(g), bg: st.bg, size: st.size }));
+        img.src = uri(render(g, { style: lb.style, pal: lb.pal, bg: lb.bg, size: st.size }));
         await img.decode();
         const c = document.createElement("canvas");
         c.width = c.height = st.size;
         const x = c.getContext("2d");
-        x.imageSmoothingEnabled = st.style !== "pixel";
+        x.imageSmoothingEnabled = lb.style !== "pixel";
         x.drawImage(img, 0, 0, st.size, st.size);
         blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("png"))), "image/png"));
       }
@@ -469,18 +485,28 @@
     const lbs = t.closest("[data-lb] button");
     if (lbs) {
       const key = lbs.closest("[data-lb]").dataset.lb;
-      if (key === "fmt") { st.fmt = lbs.dataset.v; renderLightbox(); } else setOpt(key, lbs.dataset.v);
+      if (key === "fmt") st.fmt = lbs.dataset.v; else { lb[key] = lbs.dataset.v; saveLb(); }
+      renderLightbox();
       return;
     }
     const lp = t.closest("[data-lbpal]");
-    if (lp) { setOpt("pal", lp.dataset.lbpal); return; }
+    if (lp) { lb.pal = lp.dataset.lbpal; saveLb(); renderLightbox(); return; }
+    if (t.closest('[data-act="reset"]')) { store.set(itemKey(st.sel), null); lb = lbFor(st.sel); renderLightbox(); return; }
     const sz = t.closest("[data-size]");
     if (sz) { st.size = +sz.dataset.size; st.fmt = "png"; renderLightbox(); return; }
     const stp = t.closest("[data-step]");
-    if (stp) { const i = GRAPHICS.findIndex((g) => g.id === st.sel) + +stp.dataset.step; if (GRAPHICS[i]) { st.sel = GRAPHICS[i].id; renderLightbox(); history.replaceState(null, "", "#graphics/" + st.sel); } return; }
+    if (stp) { step(+stp.dataset.step); return; }
     const go = t.closest('[data-act="download"]');
     if (go) download(go);
   });
+  function step(d) {
+    const i = GRAPHICS.findIndex((g) => g.id === st.sel) + d;
+    if (!GRAPHICS[i]) return;
+    st.sel = GRAPHICS[i].id;
+    lb = lbFor(st.sel);
+    renderLightbox();
+    history.replaceState(null, "", "#graphics/" + st.sel);
+  }
   view.addEventListener("input", (e) => { if (e.target.id === "gxQ") { st.q = e.target.value; renderGrid(false); } });
   document.addEventListener("keydown", (e) => {
     if (window.GLSections?.current() !== "graphics") return;
@@ -490,8 +516,7 @@
     if (!typing && e.key === "/") { e.preventDefault(); e.stopImmediatePropagation(); $("#gxQ")?.focus(); return; }
     if (st.sel && !typing && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       e.stopImmediatePropagation();
-      const i = GRAPHICS.findIndex((g) => g.id === st.sel) + (e.key === "ArrowRight" ? 1 : -1);
-      if (GRAPHICS[i]) { st.sel = GRAPHICS[i].id; renderLightbox(); }
+      step(e.key === "ArrowRight" ? 1 : -1);
     }
   }, true);
 

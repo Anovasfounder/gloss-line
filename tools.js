@@ -249,9 +249,12 @@
     built = true;
     view.innerHTML = `
       <div class="tl-scroll" id="tlGallery">
-        <header class="tl-head">
-          <h1 class="tl-title">Make it look <span class="tl-shine">shipped.</span></h1>
-          <p class="tl-sub">Pick a template, tap anything to change it, export in 4K.</p>
+        <header class="sec-head">
+          <div class="eyebrow bz rise" style="--d:0"><span class="bz-in"><span class="eyebrow-mark"></span><span>Tools</span><span class="eyebrow-sep"></span><span class="eyebrow-dim">Mockup studio</span></span></div>
+          <h1 class="headline rise" style="--d:1">
+            <span class="h-main">Mockups, <span class="h-chip" aria-hidden="true"><img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d63ff"/><stop offset=".5" stop-color="#8e5cff"/><stop offset="1" stop-color="#ff5fa2"/></linearGradient></defs><path d="M64 10C70 46 82 58 118 64C82 70 70 82 64 118C58 82 46 70 10 64C46 58 58 46 64 10Z" fill="url(#a)"/></svg>')}"></span> shipped.</span>
+            <span class="h-sub">Tap anything. Export in 4K.</span>
+          </h1>
         </header>
         <div class="tl-grid" id="tlGrid" role="list"></div>
       </div>

@@ -893,17 +893,32 @@
   if (!view || !window.GLSections) return;
   const CATS = [["all", "All"], ["blades", "Blades"], ["shrine", "Shrine"], ["street", "Neon & street"], ["craft", "Craft"], ["food", "Food"], ["nature", "Nature"]];
   const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("gl.ill." + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("gl.ill." + k, JSON.stringify(v)); } catch {} } };
-  const st = { finish: store.get("finish", "chrome"), angle: store.get("angle", "right"), bg: store.get("bg", "studio"), depth: 1, cat: "all", q: "", sel: null, fmt: "png", size: 4096, light: null };
+  const st = { finish: store.get("finish", "chrome"), angle: store.get("angle", "right"), bg: store.get("bg", "studio"), cat: "all", q: "", sel: null, fmt: "png", size: 4096 };
   if (!FIN[st.finish]) st.finish = "chrome";
   if (!ANG[st.angle]) st.angle = "right";
   if (!BG[st.bg]) st.bg = "studio";
   const uri = (svg) => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-  const cache = new Map();
-  const thumb = (il) => {
-    const k = `${il.id}|${st.finish}|${st.angle}|${st.bg}`;
-    if (!cache.has(k)) cache.set(k, uri(render(il, { finish: st.finish, angle: st.angle, bg: st.bg, size: 360 })));
-    return cache.get(k);
-  };
+  // cards show a bitmap made once per look, loaded as they scroll into view
+  const keyOf = (il) => `il|${il.id}|${st.finish}|${st.angle}|${st.bg}`;
+  function loadCard(card) {
+    const il = ILL.find((x) => x.id === card.dataset.ilId), k = keyOf(il);
+    if (card.dataset.have === k) return;
+    card.dataset.want = k;
+    const look = { finish: st.finish, angle: st.angle, bg: st.bg, size: 400 };
+    GLRaster.bitmap(k, () => render(il, look), { alive: () => card.isConnected && card.dataset.want === k }).then((url) => {
+      if (!url || card.dataset.want !== k) return;
+      $("img", card).src = url;
+      card.dataset.have = k;
+    });
+  }
+  let io;
+  const near = new Set(); // cards in or near the viewport
+  // the big view keeps its own finish, angle, depth, background and light for each piece:
+  // editing one never touches the grid or the other pieces
+  let lb = null;
+  const itemKey = (id) => "item." + id;
+  const lbFor = (id) => Object.assign({ finish: st.finish, angle: st.angle, depth: 1, bg: st.bg, light: null }, store.get(itemKey(id), null) || {});
+  const saveLb = () => store.set(itemKey(st.sel), lb);
   const glyph = (ps) => `<svg class="g" viewBox="0 0 128 128" aria-hidden="true">${ps.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
   const G = { search: ["M20 56A36 36 0 1 0 92 56A36 36 0 1 0 20 56Z", "M83 83L108 108"], download: ["M64 18V80", "M38 56L64 82L90 56", "M24 108H104"], close: ["M36 36L92 92", "M92 36L36 92"] };
   const finSw = (x) => `--a:${x.sw[0]};--b:${x.sw[1]};--c:${x.sw[2]};--d:${x.sw[3]}`;
@@ -913,9 +928,12 @@
     built = true;
     view.innerHTML = `
       <div class="gx-scroll il-scroll">
-        <header class="gx-head">
-          <h1 class="gx-title">Metal <span class="il-chrome">illustrations</span></h1>
-          <p class="gx-sub">${ILL.length} pieces of Japan, from katana to vending machines, drawn in real depth. Pick a finish and an angle, then export PNG up to 4K or SVG.</p>
+        <header class="sec-head">
+          <div class="eyebrow bz rise" style="--d:0"><span class="bz-in"><span class="eyebrow-mark"></span><span>Illustrations</span><span class="eyebrow-sep"></span><span class="eyebrow-dim">${ILL.length} pieces</span></span></div>
+          <h1 class="headline rise" style="--d:1">
+            <span class="h-main">Japan in <span class="h-chip" aria-hidden="true"><img alt="" src="${uri(render(ILL.find((x) => x.id === "shuriken"), { finish: "chrome", angle: "right", bg: "none", size: 160 }))}"></span> metal.</span>
+            <span class="h-sub">Five finishes, real depth.</span>
+          </h1>
         </header>
         <div class="gx-bar il-bar">
           <div class="seg gx-seg" data-il="finish" role="radiogroup" aria-label="Finish"><span class="thumb"></span>${FINISHES.map((x) => `<button data-v="${x.id}">${x.label}</button>`).join("")}</div>
@@ -928,6 +946,7 @@
         <p class="gx-empty" id="ilEmpty" hidden>Nothing matches that. Try “luck”, “neon” or “food”.</p>
       </div>
       <div class="gx-lb il-lb" id="ilLb" hidden></div>`;
+    io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { near.add(e.target); loadCard(e.target); } else near.delete(e.target); }), { root: $(".il-scroll", view), rootMargin: "600px 0px" });
     sync();
     renderGrid(true);
   }
@@ -940,10 +959,11 @@
     const items = list();
     $("#ilGrid").innerHTML = items.map((il, k) => `
       <button class="gx-card il-card${animate ? " rise" : ""}" role="listitem" data-il-id="${il.id}" style="--d:${Math.min(k, 20)}">
-        <span class="gx-art il-art"><img src="${thumb(il)}" alt="" draggable="false" loading="lazy"><i class="il-sheen"></i></span>
+        <span class="gx-art il-art"><img alt="" draggable="false" onload="this.classList.add('on')"><i class="il-sheen"></i></span>
         <span class="gx-meta"><b>${esc(il.name)} <em lang="ja">${esc(il.jp)}</em></b><i>${esc(il.meaning)}</i></span>
       </button>`).join("");
     $("#ilEmpty").hidden = items.length > 0;
+    $$(".il-card", view).forEach((c) => io.observe(c));
   }
   function syncSeg(seg, val) {
     const btns = $$("button", seg), i = btns.findIndex((b) => b.dataset.v === val);
@@ -960,27 +980,23 @@
   function setOpt(key, v) {
     if (st[key] === v) return;
     st[key] = v;
-    if (key !== "depth") store.set(key, v);
+    store.set(key, v);
     sync();
-    $$(".il-card", view).forEach((c, k) => {
-      const img = $("img", c);
-      img.src = thumb(ILL.find((il) => il.id === c.dataset.ilId));
-      if (!reduce.matches) img.animate([{ opacity: 0.4, transform: "scale(.95)" }, { opacity: 1, transform: "none" }], { duration: 420, delay: Math.min(k, 24) * 12, easing: SPRING, fill: "backwards" });
-    });
-    if (st.sel) renderLightbox();
+    // re-observe: visible cards reload now, the rest when they scroll into view
+    near.forEach((c) => c.isConnected ? loadCard(c) : near.delete(c));
   }
 
   /* ---------- Lightbox: live light, angle, depth, export ---------- */
   const SIZES = [[1024, "1K"], [2048, "2K"], [4096, "4K"]];
-  const opts = (size) => ({ finish: st.finish, angle: st.angle, depth: st.depth, bg: st.bg, size, light: st.light });
+  const opts = (size) => ({ finish: lb.finish, angle: lb.angle, depth: lb.depth, bg: lb.bg, size, light: lb.light });
   function openLightbox(id, from) {
     st.sel = id;
-    st.light = null;
-    const lb = $("#ilLb");
-    lb.hidden = false;
+    lb = lbFor(id);
+    const box = $("#ilLb");
+    box.hidden = false;
     renderLightbox();
-    requestAnimationFrame(() => lb.classList.add("open"));
-    const img = from && $("img", from), to = $(".il-stage", lb);
+    requestAnimationFrame(() => box.classList.add("open"));
+    const img = from && $("img", from), to = $(".il-stage", box);
     if (img && to && !reduce.matches) {
       const a = img.getBoundingClientRect(), b = to.getBoundingClientRect();
       to.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width})`, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: 560, easing: EASE });
@@ -988,11 +1004,11 @@
     history.replaceState(null, "", "#illustrations/" + id);
   }
   function closeLightbox() {
-    const lb = $("#ilLb");
-    if (!lb || lb.hidden) return;
-    lb.classList.remove("open");
+    const box = $("#ilLb");
+    if (!box || box.hidden) return;
+    box.classList.remove("open");
     st.sel = null;
-    setTimeout(() => { if (!st.sel) lb.hidden = true; }, reduce.matches ? 0 : 320);
+    setTimeout(() => { if (!st.sel) box.hidden = true; }, reduce.matches ? 0 : 320);
     history.replaceState(null, "", "#illustrations");
   }
   function stageSvg(il) {
@@ -1001,24 +1017,24 @@
   function renderLightbox() {
     const il = ILL.find((x) => x.id === st.sel);
     if (!il) return;
-    const lb = $("#ilLb"), idx = ILL.indexOf(il), lit = !FIN[st.finish].vox && !FIN[st.finish].dots;
-    lb.innerHTML = `
+    const box = $("#ilLb"), idx = ILL.indexOf(il), lit = !FIN[lb.finish].vox && !FIN[lb.finish].dots;
+    box.innerHTML = `
       <div class="gx-lb-scrim" data-close></div>
       <div class="gx-lb-card bz" role="dialog" aria-label="${esc(il.name)}"><div class="bz-in">
-        <div class="gx-lb-art il-lb-art${st.bg === "none" ? " clear" : ""}" style="background:${st.bg === "none" ? "" : BG[st.bg].css}">
-          <div class="il-stage">${stageSvg(il)}</div>
+        <div class="gx-lb-art il-lb-art${lb.bg === "none" ? " clear" : ""}" style="background:${lb.bg === "none" ? "" : BG[lb.bg].css}">
+          <div class="il-stage">${stageSvg(il)}</div><i class="il-glint"></i>
           ${lit ? `<span class="il-hint">Move to light it</span>` : ""}
         </div>
         <div class="gx-lb-side">
-          <div class="gx-lb-h"><div><h2>${esc(il.name)} <em lang="ja">${esc(il.jp)}</em></h2><p>${esc(il.meaning)}</p></div><button class="gx-x" data-close aria-label="Close">${glyph(G.close)}</button></div>
+          <div class="gx-lb-h"><div><h2>${esc(il.name)} <em lang="ja">${esc(il.jp)}</em></h2><p>${esc(il.meaning)}${store.get(itemKey(il.id), null) ? ` · <button class="gx-reset" data-act="reset">Reset look</button>` : ""}</p></div><button class="gx-x" data-close aria-label="Close">${glyph(G.close)}</button></div>
           <div class="gx-label">Finish</div>
           <div class="seg gx-seg full" data-lb="finish"><span class="thumb"></span>${FINISHES.map((x) => `<button data-v="${x.id}">${x.label}</button>`).join("")}</div>
           <div class="gx-label">Angle</div>
           <div class="seg gx-seg full" data-lb="angle"><span class="thumb"></span>${ANGLES.map((x) => `<button data-v="${x.id}">${x.label}</button>`).join("")}</div>
-          <div class="gx-label il-depth-l">Depth <output>${Math.round(st.depth * 100)}%</output></div>
-          <input class="il-range" type="range" min="0.4" max="2" step="0.05" value="${st.depth}" data-depth ${st.angle === "flat" ? "disabled" : ""} aria-label="Depth">
+          <div class="gx-label il-depth-l">Depth <output>${Math.round(lb.depth * 100)}%</output></div>
+          <input class="il-range" type="range" min="0.4" max="2" step="0.05" value="${lb.depth}" data-depth ${lb.angle === "flat" ? "disabled" : ""} aria-label="Depth">
           <div class="gx-label">Background</div>
-          <div class="il-bgs wide">${BGS.map((b) => `<button class="il-bg" data-lbbg="${b.id}" aria-pressed="${b.id === st.bg}" title="${b.label}" aria-label="${b.label}" style="background:${b.css}"></button>`).join("")}</div>
+          <div class="il-bgs wide">${BGS.map((b) => `<button class="il-bg" data-lbbg="${b.id}" aria-pressed="${b.id === lb.bg}" title="${b.label}" aria-label="${b.label}" style="background:${b.css}"></button>`).join("")}</div>
           <div class="gx-label">Export</div>
           <div class="seg gx-seg full" data-lb="fmt"><span class="thumb"></span><button data-v="png">PNG</button><button data-v="svg">SVG</button></div>
           <div class="gx-sizes${st.fmt === "svg" ? " off" : ""}">${SIZES.map(([n, l]) => `<button data-size="${n}" aria-pressed="${st.size === n}"><b>${l}</b><span>${n} px</span></button>`).join("")}</div>
@@ -1026,27 +1042,34 @@
           <div class="gx-nav"><button data-step="-1" ${idx ? "" : "disabled"}>← ${esc(ILL[idx - 1]?.name || "")}</button><button data-step="1" ${idx < ILL.length - 1 ? "" : "disabled"}>${esc(ILL[idx + 1]?.name || "")} →</button></div>
         </div>
       </div></div>`;
-    const vals = { finish: st.finish, angle: st.angle, fmt: st.fmt };
-    $$("[data-lb]", lb).forEach((seg) => syncSeg(seg, vals[seg.dataset.lb]));
+    const vals = { finish: lb.finish, angle: lb.angle, fmt: st.fmt };
+    $$("[data-lb]", box).forEach((seg) => syncSeg(seg, vals[seg.dataset.lb]));
   }
   function refreshStage() {
     const il = ILL.find((x) => x.id === st.sel), s = $("#ilLb .il-stage");
     if (il && s) s.innerHTML = stageSvg(il);
   }
-  // the light follows the pointer across the stage, and the piece tilts toward it
-  let raf = 0;
+  // the piece tilts and a glint follows the pointer at once (cheap CSS); the real metal light,
+  // which re-runs the SVG lighting filter, moves once the pointer rests for a moment
+  let raf = 0, relight = 0;
   function onStageMove(e) {
     const art = e.target.closest(".il-lb-art");
     if (!art) return;
     const b = art.getBoundingClientRect(), nx = (e.clientX - b.left) / b.width, ny = (e.clientY - b.top) / b.height;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => {
-      st.light = [-40 + nx * 336, -50 + ny * 336, 150];
-      $$("#ilLb fePointLight").forEach((l) => { l.setAttribute("x", f(st.light[0])); l.setAttribute("y", f(st.light[1])); });
+      art.style.setProperty("--mx", `${f(nx * 100)}%`);
+      art.style.setProperty("--my", `${f(ny * 100)}%`);
       const s = $(".il-stage", art);
       if (s && !reduce.matches) s.style.transform = `perspective(900px) rotateY(${f((nx - 0.5) * 10)}deg) rotateX(${f((0.5 - ny) * 10)}deg)`;
       art.classList.add("lit");
     });
+    clearTimeout(relight);
+    relight = setTimeout(() => {
+      if (!lb) return;
+      lb.light = [-40 + nx * 336, -50 + ny * 336, 150];
+      $$("#ilLb fePointLight").forEach((l) => { l.setAttribute("x", f(lb.light[0])); l.setAttribute("y", f(lb.light[1])); });
+    }, 140);
   }
   function onStageLeave(e) {
     const s = e.target.closest?.(".il-lb-art") && $(".il-stage", e.target);
@@ -1057,7 +1080,7 @@
     const il = ILL.find((x) => x.id === st.sel);
     if (!il || btn.classList.contains("busy")) return;
     btn.classList.add("busy");
-    const name = `${il.id}-${st.finish}-${st.angle}`;
+    const name = `${il.id}-${lb.finish}-${lb.angle}`;
     try {
       let blob;
       if (st.fmt === "svg") blob = new Blob([render(il, opts(1024))], { type: "image/svg+xml" });
@@ -1116,11 +1139,13 @@
     const lbs = t.closest("[data-lb] button");
     if (lbs) {
       const key = lbs.closest("[data-lb]").dataset.lb;
-      if (key === "fmt") { st.fmt = lbs.dataset.v; renderLightbox(); } else setOpt(key, lbs.dataset.v);
+      if (key === "fmt") st.fmt = lbs.dataset.v; else { lb[key] = lbs.dataset.v; saveLb(); }
+      renderLightbox();
       return;
     }
     const lbg = t.closest("[data-lbbg]");
-    if (lbg) { setOpt("bg", lbg.dataset.lbbg); return; }
+    if (lbg) { lb.bg = lbg.dataset.lbbg; saveLb(); renderLightbox(); return; }
+    if (t.closest('[data-act="reset"]')) { store.set(itemKey(st.sel), null); lb = lbFor(st.sel); renderLightbox(); return; }
     const sz = t.closest("[data-size]");
     if (sz) { st.size = +sz.dataset.size; st.fmt = "png"; renderLightbox(); return; }
     const stp = t.closest("[data-step]");
@@ -1132,19 +1157,25 @@
     const i = ILL.findIndex((x) => x.id === st.sel) + d;
     if (!ILL[i]) return;
     st.sel = ILL[i].id;
+    lb = lbFor(st.sel);
     renderLightbox();
     history.replaceState(null, "", "#illustrations/" + st.sel);
   }
   view.addEventListener("input", (e) => {
     if (e.target.id === "ilQ") { st.q = e.target.value; renderGrid(false); return; }
     if (e.target.matches("[data-depth]")) {
-      st.depth = +e.target.value;
-      $(".il-depth-l output", view).textContent = Math.round(st.depth * 100) + "%";
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(refreshStage);
+      lb.depth = +e.target.value;
+      $(".il-depth-l output", view).textContent = Math.round(lb.depth * 100) + "%";
+      clearTimeout(depthT);
+      depthT = setTimeout(refreshStage, 70);
     }
   });
-  view.addEventListener("change", (e) => { if (e.target.matches("[data-depth]")) { cache.clear(); $$(".il-card img", view).forEach((img) => { img.src = thumb(ILL.find((il) => il.id === img.closest(".il-card").dataset.ilId)); }); } });
+  let depthT = 0;
+  view.addEventListener("change", (e) => { if (e.target.matches("[data-depth]")) { saveLb(); refreshStage(); renderLightboxHead(); } });
+  function renderLightboxHead() {
+    const p = $("#ilLb .gx-lb-h p"), il = ILL.find((x) => x.id === st.sel);
+    if (p && il) p.innerHTML = `${esc(il.meaning)} · <button class="gx-reset" data-act="reset">Reset look</button>`;
+  }
   document.addEventListener("keydown", (e) => {
     if (window.GLSections?.current() !== "illustrations") return;
     const typing = e.target.matches?.("input[type=search], textarea");

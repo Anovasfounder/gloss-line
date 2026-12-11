@@ -1,4 +1,8 @@
 /* GlossLine Graphics · abstract graphics section. Builds on styles.css tokens. */
+
+/* Section headers (Graphics, Illustrations, Tools) share the home page's eyebrow + headline */
+.sec-head { max-width: 1200px; margin: 0 auto clamp(24px, 4vh, 40px); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.sec-head .h-chip img { width: 80%; height: 80%; }
 .gx-scroll { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: clamp(96px, 13vh, 140px) clamp(20px, 3vw, 40px) 72px; }
 .gx-head { max-width: 1200px; margin: 0 auto 30px; text-align: center; }
 .gx-title {
@@ -22,7 +26,7 @@
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px;
   border-radius: 22px;
   background: color-mix(in srgb, var(--bg) 78%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   box-shadow: inset 0 0 0 1px var(--hair-2);
 }
 .gx-seg button { padding: 0 16px; }
@@ -56,8 +60,14 @@
 .gx-card:hover { background: var(--grain), var(--hover-card); }
 .gx-card:active { transform: scale(0.97); }
 .gx-art { position: relative; display: block; aspect-ratio: 1; border-radius: 20px; overflow: hidden; }
-.gx-art img { display: block; width: 100%; height: 100%; transition: transform 0.7s var(--ease), filter 0.5s; }
-.gx-card:hover .gx-art img { transform: scale(1.05) rotate(-1.2deg); filter: saturate(1.15) brightness(1.05); }
+.gx-art { background: var(--fill-2); }
+.gx-art::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.08) 50%, transparent 70%) 0 0 / 250% 100%; animation: gxSkel 1.4s linear infinite; }
+.gx-art:has(img.on)::before { display: none; }
+@keyframes gxSkel { to { background-position: -250% 0; } }
+.gx-art img { position: relative; display: block; width: 100%; height: 100%; opacity: 0; transition: transform 0.7s var(--ease), opacity 0.35s; }
+.gx-art img.on { opacity: 1; }
+.gx-reset { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.gx-card:hover .gx-art img { transform: scale(1.05) rotate(-1.2deg); }
 .gx[data-look="pixel"] .gx-art img { image-rendering: pixelated; }
 .gx[data-look="gradient"] .gx-art { background: none; }
 .gx-meta { display: flex; flex-direction: column; gap: 1px; padding: 0 6px; }
